@@ -42,12 +42,7 @@ export default {
     <aside class="sidebar">
       <div class="sb-top">
         <button class="brand-lockup" title="回到对话" @click="switchView('chat')">
-          <span class="brand-mark">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>
-              <path d="M12 3v3M21 12h-3M12 21v-3M3 12h3"/>
-            </svg>
-          </span>
+          <img class="brand-mark" src="/static/img/logo.png" alt="">
           <span class="brand-name">IQAgent</span>
         </button>
         <button class="ghost-btn" title="收起侧边栏" @click="setSidebarCollapsed(true)">

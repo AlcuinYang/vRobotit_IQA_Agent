@@ -1,6 +1,8 @@
-"""从 packaging/icon.png 生成客户端图标：macOS 用 IQAgent.icns，Windows 用 IQAgent.ico。只在打包时运行。
+"""从 packaging/icon.png 生成图标：
+- 客户端：macOS 用 IQAgent.icns，Windows 用 IQAgent.ico（写到 packaging/build/，打包时生成）；
+- 网页：左上角标志 logo.png 和标签页图标 favicon.png（写到 iqagent/web/static/img/，提交进仓库）。
 
-换图标：替换 packaging/icon.png（正方形、透明背景的 PNG，建议 1024 像素以上），重新打包即可。
+换图标：替换 packaging/icon.png（正方形、透明背景的 PNG，建议 1024 像素以上），运行本脚本，再重新打包。
 """
 
 import shutil
@@ -13,6 +15,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "icon.png"
 BUILD = HERE / "build"
+WEB_IMG = HERE.parent / "iqagent" / "web" / "static" / "img"
 
 
 def artwork() -> Image.Image:
@@ -37,6 +40,11 @@ def framed(art: Image.Image, size: int, fill: float) -> Image.Image:
 def main() -> int:
     BUILD.mkdir(parents=True, exist_ok=True)
     art = artwork()
+
+    # 网页标志和标签页图标，铺满画布
+    WEB_IMG.mkdir(parents=True, exist_ok=True)
+    art.resize((176, 176), Image.LANCZOS).save(WEB_IMG / "logo.png", optimize=True)
+    art.resize((64, 64), Image.LANCZOS).save(WEB_IMG / "favicon.png", optimize=True)
 
     # Windows 图标基本铺满
     framed(art, 256, 0.96).save(BUILD / "IQAgent.ico",

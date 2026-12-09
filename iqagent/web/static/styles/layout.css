@@ -21,13 +21,8 @@
 }
 .brand-lockup:hover { background: var(--surface-hover); }
 .brand-mark {
-  width: 26px; height: 26px; border-radius: 8px;
-  background: linear-gradient(135deg, #27272a 0%, #4f46e5 100%);
-  color: #fff; display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, .24);
-}
-[data-theme="dark"] .brand-mark {
-  background: linear-gradient(135deg, #312e81 0%, #6366f1 100%);
+  width: 26px; height: 26px; display: block; flex: none;
+  filter: drop-shadow(0 2px 5px rgba(66, 34, 28, .22));
 }
 .brand-name { font-size: 14.5px; font-weight: 600; letter-spacing: -.015em; }
 

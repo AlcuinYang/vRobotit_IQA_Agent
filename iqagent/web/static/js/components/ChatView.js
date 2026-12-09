@@ -137,12 +137,7 @@ export default {
     <main class="view-pane chat-view" :class="{ 'is-empty': isEmpty }">
       <div ref="scrollBox" class="messages-scroll">
         <div v-if="isEmpty" class="hero">
-          <div class="hero-emblem">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>
-              <path d="M12 3v3M21 12h-3M12 21v-3M3 12h3"/>
-            </svg>
-          </div>
+          <img class="hero-emblem" src="/static/img/logo.png" alt="IQAgent">
           <h1>想看看哪张图的画质？</h1>
           <p class="hero-sub">支持单图评估、框选局部评估、上传两张图自动对比，以及批量目录评估</p>
         </div>

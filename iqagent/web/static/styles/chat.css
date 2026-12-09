@@ -19,14 +19,8 @@
   max-width: 720px; margin: 0 auto; padding: 0 24px; text-align: center;
 }
 .hero-emblem {
-  width: 44px; height: 44px; border-radius: 14px; margin: 0 auto 16px;
-  background: linear-gradient(135deg, #27272a 0%, #4f46e5 100%);
-  color: #fff; display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 8px 24px rgba(79, 70, 229, .22);
-}
-[data-theme="dark"] .hero-emblem {
-  background: linear-gradient(135deg, #312e81 0%, #6366f1 100%);
-  box-shadow: 0 8px 28px rgba(99, 102, 241, .28);
+  width: 44px; height: 44px; margin: 0 auto 16px; display: block;
+  filter: drop-shadow(0 6px 14px rgba(66, 34, 28, .24));
 }
 .hero h1 {
   margin: 0; font-size: 27px; font-weight: 500; letter-spacing: -.01em; line-height: 1.35;
