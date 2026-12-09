@@ -24,6 +24,10 @@ MANIFEST_FILE = "manifest.yaml"
 # 多个实现之间怎么选（路由）以后再设计；现在按下面的顺序选第一个可用的。
 KIND_PRIORITY = ["lab_model", "algorithm", "api_skill"]
 
+# 实验室自己的模型在网页“特色模型”页上显示为一张特色模型卡片，用户可以取消挂载（默认挂载）。
+# 取消挂载后，这项属性改由其他实现（基础实现）来评。
+CARD_KIND = "lab_model"
+
 
 @dataclass
 class ParsedOutput:
@@ -47,6 +51,13 @@ class Implementation:
     mock: bool = False
     author: str = ""
     source: str = ""              # 出处：对应的论文或项目
+    name: str = ""                # 模型名，显示在特色模型卡片上
+    description: str = ""         # 一句话简介，显示在特色模型卡片上
+
+    @property
+    def is_card(self) -> bool:
+        """是否在“特色模型”页显示为特色模型卡片（实验室自己的模型）。"""
+        return self.kind == CARD_KIND
 
     # ---------- 调用 ----------
 
@@ -190,6 +201,8 @@ def load_implementation(folder: Path) -> Implementation:
         mock=bool(data.get("mock", False)),
         author=data.get("author", ""),
         source=data.get("source", ""),
+        name=data.get("name", "") or data["id"],
+        description=data.get("description", ""),
     )
 
 
@@ -203,13 +216,14 @@ def load_implementations(directory: Path) -> List[Implementation]:
     return implementations
 
 
-def choose_implementation(candidates: List[Implementation]) -> Optional[Implementation]:
+def choose_implementation(candidates: List[Implementation], unmounted=()) -> Optional[Implementation]:
     """一项能力有多个实现时选一个。路由规则以后再设计，现在的规则是：
 
+    0. 用户取消挂载的特色模型卡片（unmounted 里的实现 id）不用；
     1. 真实实现优先于 mock：有人接入真实模型后，mock 自动让位，不用手动删除；
     2. 再按 KIND_PRIORITY 的顺序（实验室模型 > 传统算法 > 闭源 API + skill）。
     """
-    enabled = [impl for impl in candidates if impl.enabled]
+    enabled = [impl for impl in candidates if impl.enabled and impl.id not in unmounted]
     enabled.sort(key=lambda impl: (impl.mock, KIND_PRIORITY.index(impl.kind)))
     return enabled[0] if enabled else None
 

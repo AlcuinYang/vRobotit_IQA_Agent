@@ -2,7 +2,9 @@
 # 仅用于搭建和演示框架。
 id: mock-overall
 capability: overall.single
-kind: lab_model
+kind: algorithm                 # 基础实现：属性默认由它来评；实验室模型挂载后由实验室模型来评
+name: 基础实现：综合统计（mock）
+description: 综合亮度、对比度、清晰度的粗略统计
 version: 0.1.0
 mock: true
 author: IQAgent 框架

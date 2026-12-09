@@ -67,3 +67,18 @@ def test_batch(hub, images):
     summary = hub.assess_batch([str(images["folder"])], ["曝光"])
     assert summary["image_count"] == 3
     assert summary["summary"][0]["name"] == "曝光"
+
+
+def test_mounting(hub, images):
+    # 默认挂载：曝光由实验室模型（示例特色模型卡片）来评
+    assert hub.choose("exposure.single").id == "lab-exposure-demo"
+    assert {c["id"] for c in hub.capability_page()["cards"]} == {"lab-exposure-demo", "lab-white-balance-demo"}
+
+    # 取消挂载：改由基础实现来评，属性本身照常可用
+    hub.set_mounted("lab-exposure-demo", False)
+    result = hub.assess(str(images["dark"]), ["曝光"])
+    assert result.results[0].status == "ok"
+    assert result.results[0].implementation == "mock-exposure"
+
+    hub.set_mounted("lab-exposure-demo", True)
+    assert hub.unmounted_ids() == []

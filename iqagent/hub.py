@@ -11,6 +11,9 @@
 - F10           单项失败不影响其他项
 - F16 / F17     每次评估的过程和版本都记录到 data/runs/
 - F18           不满足适用条件时不给结论并说明原因
+
+挂载：能力目录里的项目（整体质量和各属性）都默认启用。实验室自己的模型在网页“特色模型”页上显示为特色模型卡片，
+默认挂载；用户取消挂载后，该项改由基础实现来评。取消挂载的记录存在 data/mounts.json，所有外壳共用。
 """
 
 import csv
@@ -36,6 +39,7 @@ OK = "ok"                          # 取得结果
 FAILED = "failed"                  # 调用失败（F10）
 NOT_APPLICABLE = "not_applicable"  # 不满足适用条件（F18）
 NO_IMPLEMENTATION = "no_implementation"  # 目录里有这项能力，但还没有可用的实现
+NOT_MOUNTED = "not_mounted"       # 这项能力只有实验室模型，而用户取消了挂载
 
 
 @dataclass
@@ -122,7 +126,7 @@ class Hub:
         """目前能评什么。给大脑用来判断能不能做、追问时给什么选项（F3、F24）。"""
         capabilities = []
         for cap in self.catalog.capabilities.values():
-            impl = choose_implementation(self.implementations_for(cap.id))
+            impl = self.choose(cap.id)
             capabilities.append({
                 "id": cap.id,
                 "name": cap.name,
@@ -135,6 +139,57 @@ class Hub:
             })
         return {"capabilities": capabilities, "glossary": self.catalog.glossary}
 
+    def choose(self, capability_id: str, respect_mounts: bool = True) -> Optional[Implementation]:
+        """这项能力现在由哪个实现来评。"""
+        unmounted = self.unmounted_ids() if respect_mounts else []
+        return choose_implementation(self.implementations_for(capability_id), unmounted)
+
+    def capability_page(self) -> Dict[str, Any]:
+        """网页“特色模型”页的内容：特色模型卡片，以及各项能力目前由谁来评。只给用户看，不给大脑。"""
+        unmounted = self.unmounted_ids()
+        cards = []
+        for impl in self.implementations:
+            cap = self.catalog.get(impl.capability)
+            if not impl.is_card or not impl.enabled or cap is None:
+                continue
+            cards.append({
+                "id": impl.id, "name": impl.name, "description": impl.description,
+                "capability": cap.id, "capability_name": cap.name,
+                "version": impl.version, "author": impl.author, "source": impl.source,
+                "mock": impl.mock, "mounted": impl.id not in unmounted,
+            })
+        capabilities = []
+        for cap in self.catalog.capabilities.values():
+            impl = self.choose(cap.id)
+            capabilities.append({
+                "id": cap.id, "name": cap.name, "task": cap.task_name, "description": cap.description,
+                "evaluated_by": None if impl is None else {
+                    "name": impl.name, "is_card": impl.is_card, "mock": impl.mock},
+            })
+        return {"cards": cards, "capabilities": capabilities}
+
+    # ---------- 挂载（只针对实验室模型的特色模型卡片） ----------
+
+    @property
+    def mounts_file(self) -> Path:
+        return self.settings.data_dir / "mounts.json"
+
+    def unmounted_ids(self) -> List[str]:
+        """用户取消挂载的实现 id。每次都重新读文件，这样网页里改了，dsh 那边的服务也立刻知道。"""
+        if not self.mounts_file.exists():
+            return []  # 默认全部挂载
+        return json.loads(self.mounts_file.read_text(encoding="utf-8")).get("unmounted", [])
+
+    def set_mounted(self, implementation_id: str, mounted: bool) -> None:
+        impl = next((i for i in self.implementations if i.id == implementation_id), None)
+        if impl is None or not impl.is_card:
+            raise KeyError(f"没有名为 {implementation_id} 的实验室模型")
+        ids = [i for i in self.unmounted_ids() if i != implementation_id]
+        if not mounted:
+            ids.append(implementation_id)
+        self.mounts_file.parent.mkdir(parents=True, exist_ok=True)
+        self.mounts_file.write_text(json.dumps({"unmounted": ids}, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def resolve_path(self, path: str) -> Path:
         """用户给的路径可能是相对路径或带 ~，统一成绝对路径。"""
         p = Path(path.strip().strip("'\"")).expanduser()
@@ -144,8 +199,10 @@ class Hub:
 
     # ---------- 单图评估 ----------
 
-    def assess(self, image_path: str, capabilities: Optional[List[str]] = None) -> Assessment:
-        """评估一张图。capabilities 为空时按笼统评估处理（F1），否则只评点名的（F2）。"""
+    def assess(self, image_path: str, capabilities: Optional[List[str]] = None,
+               respect_mounts: bool = True) -> Assessment:
+        """评估一张图。capabilities 为空时按笼统评估处理（F1），否则只评点名的（F2）。
+        respect_mounts=False 时不看挂载状态（命令行 iqagent assess 用来调试）。"""
         path = self.resolve_path(image_path)
         if not path.is_file():
             raise FileNotFoundError(f"找不到图片：{path}")
@@ -164,7 +221,7 @@ class Hub:
             not_supported=not_supported,
         )
         for cap in selected:
-            assessment.results.append(self._assess_one(cap, path, sha256, width, height, image_format))
+            assessment.results.append(self._assess_one(cap, path, sha256, width, height, image_format, respect_mounts))
 
         self._save(assessment)
         return assessment
@@ -182,14 +239,18 @@ class Hub:
         return selected, not_supported
 
     def _assess_one(self, cap: Capability, path: Path, sha256: str,
-                    width: int, height: int, image_format: str) -> CapabilityResult:
+                    width: int, height: int, image_format: str, respect_mounts: bool = True) -> CapabilityResult:
         result = CapabilityResult(capability=cap.id, name=cap.name, status=OK,
                                   definition_version=cap.version, procedure_version=cap.procedure_version)
 
-        impl = choose_implementation(self.implementations_for(cap.id))
+        impl = self.choose(cap.id, respect_mounts)
         if impl is None:
-            result.status = NO_IMPLEMENTATION
-            result.reason = "这项能力目前还没有可用的实现"
+            if self.choose(cap.id, respect_mounts=False) is not None:
+                result.status = NOT_MOUNTED
+                result.reason = f"{cap.name}只有实验室模型，而它已被取消挂载；可以在网页的“特色模型”页重新挂载"
+            else:
+                result.status = NO_IMPLEMENTATION
+                result.reason = "这项能力目前还没有可用的实现"
             return result
         result.implementation = impl.id
         result.implementation_version = impl.version
@@ -329,7 +390,8 @@ def _cell_text(result: Optional[CapabilityResult]) -> str:
     if result is None:
         return ""
     if result.status != OK:
-        return {FAILED: "未取得结果", NOT_APPLICABLE: "不适用", NO_IMPLEMENTATION: "暂无实现"}[result.status]
+        return {FAILED: "未取得结果", NOT_APPLICABLE: "不适用", NO_IMPLEMENTATION: "暂无实现",
+            NOT_MOUNTED: "未挂载"}[result.status]
     text = str(result.score) if result.score is not None else ""
     if result.direction:
         text += f"（{result.direction}）"

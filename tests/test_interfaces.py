@@ -74,8 +74,22 @@ def test_offline_conversation(hub, images):
     reply = agent.ask(f"评估一下 {images['dark']}")                      # U2：有图直接评
     assert "整体质量" in reply and "偏暗" in reply
     assert "不支持" in agent.ask("噪点多吗")                             # U6：超出能力
-    assert "导出" in agent.ask("导出报告")
-    assert list(hub.settings.reports_dir.glob("report-*.html"))
+    assert "哪种格式" in agent.ask("导出报告")                           # 格式由用户选
+    assert "导出" in agent.ask("PDF")
+    assert list(hub.settings.reports_dir.glob("report-*.pdf"))
+
+
+def test_export_formats(hub, images):
+    from docx import Document
+    from iqagent.report import export_report
+
+    assessment = hub.assess(str(images["warm"]))
+    text = "这张图整体偏暖，曝光正常。"
+    paths = {fmt: export_report(assessment, text, hub.settings.reports_dir, fmt) for fmt in ["pdf", "docx", "html", "md"]}
+    assert paths["pdf"].read_bytes().startswith(b"%PDF")
+    assert "偏暖" in "".join(p.text for p in Document(str(paths["docx"])).paragraphs)
+    assert "白平衡" in paths["html"].read_text(encoding="utf-8")
+    assert "白平衡" in paths["md"].read_text(encoding="utf-8")
 
 
 def test_check_command(monkeypatch, settings):

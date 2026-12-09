@@ -29,6 +29,9 @@ export DEEPSEEK_API_KEY=你的key
 .venv/bin/iqagent chat
 .venv/bin/iqagent web          # 本地网页版，打开 http://127.0.0.1:8765
 
+# 实验室模型（特色模型卡片）默认挂载；取消挂载后该项改由基础实现来评。网页左侧“特色模型”页也可以操作
+.venv/bin/iqagent unmount lab-exposure-demo
+
 # 挂到 dsh / Claude Code / Codex 上
 .venv/bin/iqagent mcp-config   # 打印配置
 

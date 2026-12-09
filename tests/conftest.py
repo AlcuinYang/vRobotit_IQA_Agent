@@ -31,10 +31,11 @@ def settings(tmp_path):
     """使用仓库里的能力目录，实现目录复制一份（测试可以往里加实现），数据写到临时目录。"""
     implementations = tmp_path / "implementations"
     shutil.copytree(REPO_ROOT / "implementations", implementations)
+    data = tmp_path / "data"
     return Settings(
         capabilities_dir=REPO_ROOT / "capabilities",
         implementations_dir=implementations,
-        data_dir=tmp_path / "data",
+        data_dir=data,
         workspace=tmp_path,
         llm_api_key="",
         llm_base_url="",

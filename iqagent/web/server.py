@@ -4,6 +4,9 @@
 
     GET  /                  对话页面（index.html）
     GET  /api/info          当前模式、能评什么
+    GET  /api/capabilities  “特色模型”页的卡片（实验室模型、是否挂载），以及各项能力目前由谁来评
+    POST /api/mount         挂载或取消挂载一个实验室模型：{"id": "lab-exposure-demo", "mounted": false}
+    POST /api/export        导出报告：{"assessment_id": "...", "format": "pdf|docx|html|md", "report_text": "..."}
     POST /api/chat          发一句话，返回回复和本轮调用过的工具
     POST /api/upload        上传图片（请求体就是文件内容），返回保存后的路径
     GET  /api/image?path=   显示本地图片（只允许图片文件）
@@ -24,8 +27,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 from ..agent import Agent
 from ..brains import make_brain
 from ..hub import IMAGE_EXTENSIONS, Hub
+from ..report import export_report
 
 INDEX_HTML = Path(__file__).with_name("index.html")
+mimetypes.add_type("text/markdown", ".md")
 
 
 class WebApp:
@@ -79,6 +84,8 @@ def make_handler(app: WebApp):
                     "workspace": str(settings.workspace),
                     **app.hub.overview(),
                 })
+            elif url.path == "/api/capabilities":
+                self._send_json(app.hub.capability_page())
             elif url.path == "/api/image":
                 path = app.hub.resolve_path(query.get("path", [""])[0])
                 if path.suffix.lower() not in IMAGE_EXTENSIONS or not path.is_file():
@@ -89,7 +96,10 @@ def make_handler(app: WebApp):
                 reports = app.hub.settings.reports_dir.resolve()
                 if reports not in path.parents or not path.is_file():
                     return self._send_json({"error": "只能下载导出的报告"}, 404)
-                self._send_file(path, (mimetypes.guess_type(path.name)[0] or "text/plain") + "; charset=utf-8")
+                content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                if content_type.startswith("text/"):
+                    content_type += "; charset=utf-8"
+                self._send_file(path, content_type, download_name=path.name)
             else:
                 self._send_json({"error": "not found"}, 404)
 
@@ -104,6 +114,16 @@ def make_handler(app: WebApp):
                     data = json.loads(body or b"{}")
                     result = app.chat(data.get("session_id") or "default", data.get("message", ""))
                     self._send_json(result)
+                elif url.path == "/api/mount":
+                    data = json.loads(body or b"{}")
+                    app.hub.set_mounted(data["id"], bool(data.get("mounted")))
+                    self._send_json(app.hub.capability_page())
+                elif url.path == "/api/export":
+                    data = json.loads(body or b"{}")
+                    assessment = app.hub.get(data["assessment_id"])
+                    path = export_report(assessment, data.get("report_text", ""),
+                                         app.hub.settings.reports_dir, data.get("format"))
+                    self._send_json({"path": str(path)})
                 elif url.path == "/api/upload":
                     filename = unquote(self.headers.get("X-Filename", "image"))
                     path = app.save_upload(filename, body)
@@ -123,10 +143,13 @@ def make_handler(app: WebApp):
             self.end_headers()
             self.wfile.write(body)
 
-        def _send_file(self, path: Path, content_type: str):
+        def _send_file(self, path: Path, content_type: str, download_name: str = ""):
             body = path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", content_type)
+            if download_name and not content_type.startswith(("text/html", "application/pdf")):
+                # Word、Markdown 等直接下载；HTML、PDF 在浏览器里打开
+                self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

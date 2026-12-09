@@ -1,0 +1,24 @@
+# 示例特色模型卡片：演示“实验室自己的模型”在能力页上的样子。内部仍是简单统计（mock），不是真实模型。
+# 实验室的曝光模型接入后，删除本文件夹即可（同类实现直接替换）。
+id: lab-exposure-demo
+capability: exposure.single
+kind: lab_model                 # 实验室模型：在网页“能力”页显示为特色模型卡片，默认挂载
+name: 曝光评估模型（示例）
+description: 结合亮度分布与高光、暗部截断比例判断曝光，并给出偏暗或偏亮
+version: 0.1.0
+mock: true
+author: 实验室（示例）
+source: 示例卡片，接入真实模型后替换为论文或项目名
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score
+  score_range: [0, 1]
+  higher_is_better: true
+  direction: direction
+
+applicability:
+  min_side: 32

@@ -1,0 +1,23 @@
+# 示例特色模型卡片：演示“实验室自己的模型”在能力页上的样子。内部仍是简单统计（mock），不是真实模型。
+id: lab-white-balance-demo
+capability: white_balance.single
+kind: lab_model
+name: 白平衡评估模型（示例）
+description: 只看中性灰区域的色偏，判断偏暖还是偏冷
+version: 0.1.0
+mock: true
+author: 实验室（示例）
+source: 示例卡片，接入真实模型后替换为论文或项目名
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score
+  score_range: [0, 1]
+  higher_is_better: true
+  direction: direction
+
+applicability:
+  min_side: 32

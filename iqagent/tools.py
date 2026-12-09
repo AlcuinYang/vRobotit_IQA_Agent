@@ -59,7 +59,7 @@ def _get_assessment(hub: Hub, args: Dict[str, Any]) -> Any:
 
 def _export_report(hub: Hub, args: Dict[str, Any]) -> Any:
     assessment = hub.get(args["assessment_id"])
-    path = export_report(assessment, args["report_text"], hub.settings.reports_dir, args.get("format", "html"))
+    path = export_report(assessment, args["report_text"], hub.settings.reports_dir, args.get("format") or "pdf")
     return {"path": str(path)}
 
 
@@ -110,13 +110,14 @@ TOOLS: List[Tool] = [
     ),
     Tool(
         name="export_report",
-        description="把一次评估导出为报告文件（分数表 + 你写的报告正文），返回文件路径。",
+        description="把一次评估导出为报告文件（分数表 + 你写的报告正文），返回文件路径。"
+                    "格式由用户选：pdf、docx（Word）、html、md（Markdown）；用户没说格式时先问一次。",
         input_schema={
             "type": "object",
             "properties": {
                 "assessment_id": {"type": "string"},
                 "report_text": {"type": "string", "description": "你写给用户的报告正文"},
-                "format": {"type": "string", "enum": ["html", "md"], "description": "默认 html"},
+                "format": {"type": "string", "enum": ["pdf", "docx", "html", "md"], "description": "默认 pdf"},
             },
             "required": ["assessment_id", "report_text"],
         },

@@ -83,11 +83,13 @@ class OfflineBrain(Brain):
         paths = self._find_paths(text)
         last_id = self._last_assessment_id(messages)
 
-        if "导出" in text and last_id:
-            # 报告正文 = 上一次回复去掉分数表（导出的文件里会单独生成分数表）
-            report_text = "\n".join(line for line in self._last_assistant_text(messages).splitlines()
-                                    if not line.startswith("|"))
-            return _call("export_report", {"assessment_id": last_id, "report_text": report_text})
+        fmt = _find_format(text)
+        asked_format = "哪种格式" in self._last_assistant_text(messages)
+        if last_id and ("导出" in text or (asked_format and fmt)):
+            if not fmt:  # 格式由用户选，没说就问一次
+                return _text("导出成哪种格式？可选 PDF、Word、HTML、Markdown，直接回复格式即可（默认 PDF）。")
+            report_text = self._last_report_text(messages)
+            return _call("export_report", {"assessment_id": last_id, "report_text": report_text, "format": fmt})
 
         capabilities = self._find_capabilities(text)
         unsupported = [w for w in UNSUPPORTED_WORDS if w in text]
@@ -152,6 +154,15 @@ class OfflineBrain(Brain):
         return None
 
     @staticmethod
+    def _last_report_text(messages) -> str:
+        """最近一次带分数表的回复，去掉分数表（导出的文件里会单独生成分数表）。"""
+        for message in reversed(messages):
+            content = message.get("content") or ""
+            if message["role"] == "assistant" and content.startswith("|"):
+                return "\n".join(line for line in content.splitlines() if not line.startswith("|"))
+        return ""
+
+    @staticmethod
     def _last_assistant_text(messages) -> str:
         for message in reversed(messages):
             if message["role"] == "assistant" and message.get("content"):
@@ -186,8 +197,12 @@ class OfflineBrain(Brain):
 
 def _assessment_text(data: Dict[str, Any]) -> str:
     rows = ["| 项目 | 分数 |", "|---|---|"]
-    good, bad, missing, explanation = [], [], [], ""
+    good, bad, leaned, missing, explanation = [], [], [], [], ""
     for r in data["results"]:
+        if r["status"] == "not_mounted":
+            rows.append(f"| {r['name']} | 未挂载 |")
+            missing.append(r["reason"] + "。")
+            continue
         if r["status"] != "ok":
             rows.append(f"| {r['name']} | 本次没有结果 |")
             missing.append(f"{r['name']}本次没有结果（{r.get('reason', '')}）")
@@ -199,8 +214,13 @@ def _assessment_text(data: Dict[str, Any]) -> str:
         if r["name"] == "整体质量":
             continue
         direction = r.get("direction") or ""
-        desc = r["name"] + ("" if "正常" in direction or "无明显" in direction else direction)
-        (bad if r["score"] < 60 else good).append(desc)
+        leaning = direction and "正常" not in direction and "无明显" not in direction
+        if r["score"] < 60:
+            bad.append(r["name"] + (direction if leaning else ""))
+        elif leaning:
+            leaned.append(f"{r['name']}{direction}（{r['score']} 分，{_level(r['score'])}）")
+        else:
+            good.append(r["name"])
 
     sentences = []
     overall = next((r for r in data["results"] if r["name"] == "整体质量" and r["status"] == "ok"), None)
@@ -208,6 +228,8 @@ def _assessment_text(data: Dict[str, Any]) -> str:
         sentences.append(f"这张图整体质量{_level(overall['score'])}。{explanation}")
     if bad:
         sentences.append(f"分项来看，{'、'.join(bad)}，得分偏低，是主要的扣分项。")
+    if leaned:
+        sentences.append(f"{'、'.join(leaned)}。")
     if good:
         sentences.append(f"{'、'.join(good)}表现正常。")
     sentences += missing
@@ -227,6 +249,15 @@ def _batch_text(data: Dict[str, Any]) -> str:
     for error in data["errors"]:
         lines.append(f"- 未完成：{error['image']}（{error['reason']}）")
     return "\n".join(lines)
+
+
+def _find_format(text: str) -> Optional[str]:
+    lowered = text.lower()
+    for words, fmt in [(["pdf"], "pdf"), (["word", "docx", "doc"], "docx"),
+                       (["markdown", "md"], "md"), (["html", "网页"], "html")]:
+        if any(w in lowered for w in words):
+            return fmt
+    return None
 
 
 def _call(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:

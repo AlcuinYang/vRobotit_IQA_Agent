@@ -5,7 +5,9 @@
     iqagent mcp                       作为 MCP 服务运行，供 dsh / Claude Code / Codex 挂载
     iqagent mcp-config                打印把 IQAgent 挂到 dsh / Claude Code / Codex 上的配置
     iqagent assess 图片或文件夹...     不经过大脑，直接评估并打印分数
-    iqagent list                      查看能力目录和已接入的实现
+    iqagent list                      查看能力目录、挂载状态和已接入的实现
+    iqagent mount 模型id... / all      挂载实验室模型（默认都已挂载；网页的“特色模型”页也可以操作）
+    iqagent unmount 模型id... / all    取消挂载，该项改由基础实现来评
     iqagent new 实现名 --capability 能力id    从模板新建一个能力实现
     iqagent check 实现名 [--image 图片]       自查一个能力实现能否正常工作
 """
@@ -36,11 +38,16 @@ def main(argv=None) -> None:
     sub.add_parser("mcp", help="作为 MCP 服务运行（stdio）")
     sub.add_parser("mcp-config", help="打印挂载到 dsh / Claude Code / Codex 的配置")
 
-    p = sub.add_parser("assess", help="直接评估图片，不经过大脑")
+    p = sub.add_parser("assess", help="直接评估图片，不经过大脑，也不看挂载状态")
     p.add_argument("paths", nargs="+", help="图片或文件夹")
     p.add_argument("--cap", action="append", help="只评估某项能力，可重复")
 
-    sub.add_parser("list", help="查看能力目录和已接入的实现")
+    sub.add_parser("list", help="查看能力目录、挂载状态和已接入的实现")
+
+    p = sub.add_parser("mount", help="挂载实验室模型")
+    p.add_argument("ids", nargs="+", help="模型 id（manifest 里的 id），all 表示全部")
+    p = sub.add_parser("unmount", help="取消挂载实验室模型")
+    p.add_argument("ids", nargs="+", help="模型 id（manifest 里的 id），all 表示全部")
 
     p = sub.add_parser("new", help="从模板新建一个能力实现")
     p.add_argument("name", help="实现名，只用小写字母、数字和 -")
@@ -53,7 +60,7 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     handler = {
         "chat": cmd_chat, "web": cmd_web, "mcp": cmd_mcp, "mcp-config": cmd_mcp_config, "assess": cmd_assess,
-        "list": cmd_list, "new": cmd_new, "check": cmd_check,
+        "list": cmd_list, "mount": cmd_mount, "unmount": cmd_mount, "new": cmd_new, "check": cmd_check,
     }[args.command]
     sys.exit(handler(args) or 0)
 
@@ -156,7 +163,7 @@ def cmd_assess(args) -> int:
 
     hub = Hub.from_env()
     for image in hub.collect_images(args.paths):
-        assessment = hub.assess(str(image), args.cap)
+        assessment = hub.assess(str(image), args.cap, respect_mounts=False)  # 调试用，不看挂载状态
         print(f"\n{image}  （评估编号 {assessment.id}）")
         for r in assessment.results:
             if r.status == "ok":
@@ -175,13 +182,13 @@ def cmd_assess(args) -> int:
 
 def cmd_list(args) -> int:
     from .hub import Hub
-    from .implementations import choose_implementation, find_duplicates
+    from .implementations import find_duplicates
 
     hub = Hub.from_env()
     print("能力目录（实验室维护，capabilities/）：")
     for cap in hub.catalog.capabilities.values():
         impls = hub.implementations_for(cap.id)
-        chosen = choose_implementation(impls)
+        chosen = hub.choose(cap.id)
         print(f"\n  {cap.id:<22} {cap.name} × {cap.task_name}  定义 v{cap.version} / 规程 v{cap.procedure_version}")
         if not impls:
             print("    （还没有实现）")
@@ -193,6 +200,8 @@ def cmd_list(args) -> int:
                 flags.append("已停用")
             if impl.mock:
                 flags.append("mock")
+            if impl.is_card:
+                flags.append("特色模型·" + ("未挂载" if impl.id in hub.unmounted_ids() else "已挂载"))
             print(f"    - {impl.id} v{impl.version}  [{impl.kind}]  {impl.folder.name}/  {' '.join(flags)}")
         for group in find_duplicates(impls):
             names = "、".join(i.id for i in group)
@@ -201,6 +210,24 @@ def cmd_list(args) -> int:
     orphans = [i for i in hub.implementations if hub.catalog.get(i.capability) is None]
     for impl in orphans:
         print(f"\n  ⚠ {impl.id} 声明的能力 {impl.capability} 不在能力目录里，不会被使用")
+    return 0
+
+
+def cmd_mount(args) -> int:
+    from .hub import Hub
+
+    hub = Hub.from_env()
+    mounted = args.command == "mount"
+    cards = [impl for impl in hub.implementations if impl.is_card]
+    if args.ids != ["all"]:
+        unknown = [i for i in args.ids if i not in {c.id for c in cards}]
+        if unknown:
+            print(f"没有这些实验室模型：{'、'.join(unknown)}。可用 iqagent list 查看（标有“特色模型”的）")
+            return 1
+        cards = [c for c in cards if c.id in args.ids]
+    for card in cards:
+        hub.set_mounted(card.id, mounted)
+        print(f"{'已挂载' if mounted else '已取消挂载'}：{card.name}（{card.id}）")
     return 0
 
 

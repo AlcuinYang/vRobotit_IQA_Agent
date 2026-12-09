@@ -22,7 +22,7 @@ python3 -m venv .venv
 .venv/bin/iqagent check zhang-exposure
 ```
 
-自查全部通过后，你的模型就已经接入了。打开对话（`iqagent chat` 或 `iqagent web`）问到这一项时，用的就是你的模型。
+自查全部通过后，你的模型就已经接入了。打开对话（`iqagent chat` 或 `iqagent web`）问到这一项时，用的就是你的模型。如果 `kind` 是 `lab_model`（实验室模型），网页左侧“特色模型”页还会多出一张你的模型的特色模型卡片。
 
 ---
 
@@ -62,9 +62,11 @@ python3 -m venv .venv
 id: zhang-exposure              # 实现的唯一名字（小写字母、数字、-）
 capability: exposure.single     # 对应哪项能力
 kind: lab_model                 # lab_model 实验室模型 / algorithm 传统算法 / api_skill 闭源 API + skill
+name: 曝光评估模型               # 模型名，显示在特色模型卡片上
+description: 一句话说明这个模型怎么评、有什么特点   # 显示在特色模型卡片上
 version: 1.0.0                  # 你的模型版本
 author: 张三
-source: 某某论文（CVPR 2026）    # 出处
+source: 某某论文（CVPR 2026）    # 出处，显示在特色模型卡片上（报告里不显示）
 
 call:                           # 怎么调用，见第四节
   type: python
@@ -148,7 +150,7 @@ call:
 
 **更新模型。** 直接修改你的实现，并把 `version` 升一级。每次评估都会记录所用实现的版本。
 
-**替换 mock。** 目前每项能力都有一个 mock 实现（`implementations/mock_*`，只是用简单的图像统计量模拟）。你接入真实模型后，框架会自动优先用你的，mock 不用删。
+**替换 mock。** 目前每项能力都有一个基础实现（`implementations/mock_*`，用简单的图像统计量模拟），曝光和白平衡还各有一张示例特色模型卡片（`implementations/mock_lab_*`）。你接入真实模型后，框架会自动优先用你的，基础实现不用删；示例特色模型卡片请删掉，免得能力页上多一张卡。
 
 **同一项能力有两个同类实现。** 同类实现应该直接替换：请把旧的那个在 manifest 里设为 `enabled: false`，或者删掉它的文件夹。`iqagent list` 会提示这种情况。不同类的实现（例如实验室模型和闭源 API + skill）可以并存。
 
@@ -171,7 +173,9 @@ procedure:
   description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好
 ```
 
-新增后，对话中的大脑会自动知道这项能力，不需要改任何代码。
+新增后，对话中的大脑会自动知道这项能力，网页的“特色模型”页也会多出一张卡片，不需要改任何代码。
+
+**特色模型卡片和挂载。** 实验室模型（`kind: lab_model`）会在网页“特色模型”页显示为一张特色模型卡片，卡上的模型名、简介、出处来自 manifest 的 `name`、`description`、`source`。特色模型卡片默认挂载，挂载时这一项由你的模型来评；用户取消挂载后，这一项改由基础实现（`implementations/mock_*`，以后是传统算法或闭源 API + skill）来评。同一项有了更新的模型时，新模型直接替换旧的（把旧的设为 `enabled: false` 或删掉文件夹），能力页上就是新卡替换旧卡。`iqagent assess` 和 `iqagent check` 不看挂载状态，可以直接用来调试。
 
 ---
 

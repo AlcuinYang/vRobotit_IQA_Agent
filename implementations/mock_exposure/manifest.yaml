@@ -1,8 +1,9 @@
 # 曝光的 mock 实现：用画面平均亮度粗略模拟，仅用于搭建和演示框架。
-# 实验室的真实模型接入后，把 enabled 改成 false 或直接删除本文件夹。
 id: mock-exposure
 capability: exposure.single     # 实现的是能力目录里的哪一项
-kind: lab_model                 # 实现类型：lab_model / algorithm / api_skill
+kind: algorithm                 # 基础实现：属性默认由它来评；实验室模型挂载后由实验室模型来评
+name: 基础实现：平均亮度（mock）
+description: 用画面平均亮度估计曝光
 version: 0.1.0
 mock: true
 author: IQAgent 框架

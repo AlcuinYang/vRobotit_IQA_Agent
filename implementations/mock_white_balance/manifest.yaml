@@ -2,7 +2,9 @@
 # 这里故意用 1–5 分的原始分数，演示框架如何把不同范围的分数统一换算到 0–100。
 id: mock-white-balance
 capability: white_balance.single
-kind: lab_model
+kind: algorithm                 # 基础实现：属性默认由它来评；实验室模型挂载后由实验室模型来评
+name: 基础实现：红蓝通道比较（mock）
+description: 比较红、蓝通道均值估计偏色
 version: 0.1.0
 mock: true
 author: IQAgent 框架
