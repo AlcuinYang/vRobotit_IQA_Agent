@@ -1,0 +1,69 @@
+"""能力中心：评估、分数换算、适用条件、失败隔离、一致性、记录。"""
+
+import json
+
+from iqagent.hub import Hub
+from iqagent.implementations import normalize_score
+
+
+def test_normalize_score():
+    assert normalize_score(0.5, 0, 1) == 50
+    assert normalize_score(3, 1, 5) == 50
+    assert normalize_score(1, 1, 5, higher_is_better=False) == 100
+    assert normalize_score(9, 1, 5) == 100      # 超出范围截断
+
+
+def test_general_assessment_covers_default_set(hub, images):
+    result = hub.assess(str(images["dark"]))
+    names = [r.name for r in result.results]
+    assert names == ["整体质量", "曝光", "对比度", "白平衡", "色彩"]
+    assert all(r.status == "ok" and 0 <= r.score <= 100 for r in result.results)
+
+
+def test_named_capability_and_unsupported(hub, images):
+    result = hub.assess(str(images["dark"]), ["曝光", "噪声"])
+    assert [r.capability for r in result.results] == ["exposure.single"]
+    assert result.results[0].direction == "偏暗"
+    assert result.not_supported == ["噪声"]
+
+
+def test_not_applicable_for_tiny_image(hub, images):
+    result = hub.assess(str(images["tiny"]), ["曝光"])
+    assert result.results[0].status == "not_applicable"
+    assert "32" in result.results[0].reason
+
+
+def test_one_failure_does_not_affect_others(settings, images):
+    broken = settings.implementations_dir / "broken_contrast"
+    broken.mkdir()
+    (broken / "manifest.yaml").write_text(
+        "id: broken-contrast\ncapability: contrast.single\nkind: lab_model\nversion: 9.0.0\n"
+        "call: {type: python, function: impl.py:evaluate}\noutput: {score: score, score_range: [0, 1]}\n",
+        encoding="utf-8",
+    )
+    (broken / "impl.py").write_text("def evaluate(path):\n    raise RuntimeError('模型服务不可用')\n", encoding="utf-8")
+
+    result = Hub(settings).assess(str(images["warm"]))
+    by_name = {r.name: r for r in result.results}
+    assert by_name["对比度"].status == "failed"          # 真实实现优先于 mock，所以用的是 broken 这个
+    assert "模型服务不可用" in by_name["对比度"].reason
+    assert by_name["曝光"].status == "ok"
+
+
+def test_consistency_and_record(hub, images, settings):
+    first = hub.assess(str(images["warm"]))
+    second = hub.assess(str(images["warm"]))
+    assert [r.score for r in first.results] == [r.score for r in second.results]
+
+    record = json.loads((settings.runs_dir / f"{first.id}.json").read_text(encoding="utf-8"))
+    exposure = next(r for r in record["results"] if r["capability"] == "exposure.single")
+    assert exposure["implementation_version"] and exposure["procedure_version"] and exposure["raw_output"]
+
+    public = json.dumps(first.public_view(), ensure_ascii=False)
+    assert "raw_output" not in public                   # 不给大脑看原始分数（F4）
+
+
+def test_batch(hub, images):
+    summary = hub.assess_batch([str(images["folder"])], ["曝光"])
+    assert summary["image_count"] == 3
+    assert summary["summary"][0]["name"] == "曝光"

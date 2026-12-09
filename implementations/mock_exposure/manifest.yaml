@@ -1,0 +1,22 @@
+# 曝光的 mock 实现：用画面平均亮度粗略模拟，仅用于搭建和演示框架。
+# 实验室的真实模型接入后，把 enabled 改成 false 或直接删除本文件夹。
+id: mock-exposure
+capability: exposure.single     # 实现的是能力目录里的哪一项
+kind: lab_model                 # 实现类型：lab_model / algorithm / api_skill
+version: 0.1.0
+mock: true
+author: IQAgent 框架
+source: 无（mock）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score                  # 原始输出里分数的字段名
+  score_range: [0, 1]           # 原始分数的范围，框架据此换算到 0–100
+  higher_is_better: true
+  direction: direction          # 偏向字段，取值 dark / normal / bright
+
+applicability:
+  min_side: 32                  # 短边小于 32 像素时不评

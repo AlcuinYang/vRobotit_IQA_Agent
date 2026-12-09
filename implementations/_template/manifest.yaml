@@ -1,0 +1,44 @@
+# ================================================================
+# 能力实现的接入文件模板
+# 用法：运行  iqagent new 你的实现名 --capability 能力id
+#       会复制本文件夹并填好 id 和 capability，然后按注释修改即可。
+# 详细说明见 docs/INTEGRATION-GUIDE.md
+# ================================================================
+
+id: my-model                    # 实现的唯一名字，只用小写字母、数字和 -
+capability: exposure.single     # 对应能力目录里的哪项能力（iqagent list 可查看）
+kind: lab_model                 # lab_model 实验室模型 / algorithm 传统算法 / api_skill 闭源 API + skill
+version: 0.1.0                  # 你的模型版本，更新模型时升版本
+author: 你的名字
+source: 论文或项目名称           # 出处
+
+# ---------- 怎么调用 ----------
+# 方式一：python —— 在 impl.py 里写 evaluate(image_path) -> dict
+call:
+  type: python
+  function: impl.py:evaluate
+
+# 方式二：http —— 模型已经部署成接口，不用写代码，删掉上面的 call 段，改用下面这段
+# call:
+#   type: http
+#   url: http://模型服务地址/predict
+#   file_field: image           # 图片在表单里的字段名，按原文件上传，不缩放不重新压缩
+#   params: {}                  # 额外的表单参数（可选）
+#   headers: {}                 # 请求头（可选）
+#   timeout: 60                 # 超时秒数
+
+# ---------- 输出怎么读 ----------
+output:
+  score: score                  # 原始输出里分数的字段名，嵌套用 a.b 写法
+  score_range: [0, 1]           # 原始分数的最小值和最大值
+  higher_is_better: true        # 分数越高越好就写 true
+  # direction: direction        # 能力需要偏向时填写（如曝光的 dark / normal / bright）
+  # direction_map:              # 你的模型输出的偏向取值和能力定义不一样时，在这里对应
+  #   暗: dark
+  # explanation: explanation    # 模型有文字解释时填写
+
+# ---------- 适用条件（可选） ----------
+applicability:
+  min_side: 32                  # 图片短边至少多少像素
+  # max_side: 8000              # 图片长边最多多少像素
+  # formats: [jpeg, png]        # 支持的格式

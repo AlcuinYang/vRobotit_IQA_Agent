@@ -1,0 +1,26 @@
+# 白平衡的 mock 实现：比较红、蓝通道的均值，仅用于搭建和演示框架。
+# 这里故意用 1–5 分的原始分数，演示框架如何把不同范围的分数统一换算到 0–100。
+id: mock-white-balance
+capability: white_balance.single
+kind: lab_model
+version: 0.1.0
+mock: true
+author: IQAgent 框架
+source: 无（mock）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: result.score           # 支持嵌套字段的写法
+  score_range: [1, 5]
+  higher_is_better: true
+  direction: result.cast        # 模型输出 暖 / 中性 / 冷，下面的 direction_map 把它对应到能力定义的取值
+  direction_map:
+    暖: warm
+    中性: neutral
+    冷: cool
+
+applicability:
+  min_side: 32

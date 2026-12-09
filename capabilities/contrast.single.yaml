@@ -1,0 +1,15 @@
+# 能力定义：对比度 × 单图评价
+id: contrast.single
+name: 对比度
+object: contrast
+task: single
+version: 1.0.0
+order: 30
+description: 画面明暗层次是否充分
+include_in_general: true
+aliases: [对比, 反差, 层次]
+outputs:
+  score: true
+procedure:
+  version: 1.0.0
+  description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好

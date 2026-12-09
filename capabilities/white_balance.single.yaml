@@ -1,0 +1,20 @@
+# 能力定义：白平衡 × 单图评价
+id: white_balance.single
+name: 白平衡
+object: white_balance
+task: single
+version: 1.0.0
+order: 40
+description: 画面是否偏色，并说明偏暖还是偏冷
+include_in_general: true
+aliases: [偏色, 色温, 色偏]
+outputs:
+  score: true
+  direction:
+    labels:
+      warm: 偏暖
+      neutral: 无明显偏色
+      cool: 偏冷
+procedure:
+  version: 1.0.0
+  description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好

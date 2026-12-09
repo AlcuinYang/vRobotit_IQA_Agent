@@ -1,41 +1,77 @@
 # IQAgent
 
-IQAgent 是一个承载实验室图像质量评价（IQA）能力的框架。它把实验室过往项目和已发表论文中的模型集中到一个平台上，用于在对外交流时现场展示这些模型的能力。
+IQAgent 是一个承载实验室图像质量评价（IQA）能力的框架。它把实验室过往项目和已发表论文中的模型集中到一个平台上，通过对话调用这些模型，用于对外交流时展示，并最终面向工业场景的评测需求。
 
-当前处于需求讨论阶段，仓库中只有文档，没有代码。
+当前状态：基础框架已搭好，各项属性能力暂时是 mock，等待实验室成员接入真实模型。
 
 ## 定位
 
-- **框架为主**：agent 本身不追求强大的能力，够用即可。价值在于把实验室的模型接进来、把结果呈现清楚。
-- **实验室模型 + 闭源 API**：闭源 API 作为 agent 的大脑，负责理解请求、分工、调用工具、整合结果和撰写报告；各项属性的评估由实验室模型完成。实验室暂时没有模型的属性，以后可通过安装 skill、由闭源 API 按 skill 评估来补充。
-- **易于扩展**：新项目、新论文产出的属性模型或 skill，应能由模型作者自行接入。
+- **框架为主**：agent 本身不追求强大的能力，够用即可。价值在于把实验室的能力接进来、把结果呈现清楚。
+- **编排能力，而不是编排模型**：一项能力 = 评价对象 × 任务形式（如“曝光 × 单图评价”），模型只是能力的一种实现。
+- **实验室能力 + 闭源 API**：闭源大模型作为大脑，负责理解请求、调用能力、撰写报告；各项属性由实验室模型评估。
+- **套壳**：对话界面由外壳提供（dsh、内置命令行、内置网页），能力通过统一的工具接口（MCP）提供。
 
-## 运行平台
+## 快速开始
 
-- 目标平台为 DeepSeek Harness（命令行 `dsh`），LLM 后端为 DeepSeek 系模型。
-- skill 格式与 Anthropic 的 SKILL.md 相同。
-- 实验室的属性级模型已部署为 HTTP API，由 agent 通过网络调用。
+```bash
+# 安装（Python 3.9+）
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+
+# 不经过大脑，直接评估示例图片
+.venv/bin/iqagent assess examples/images
+
+# 在终端里对话（--offline 不需要 API key，用离线演示大脑）
+.venv/bin/iqagent chat --offline
+
+# 用真正的大模型做大脑
+export DEEPSEEK_API_KEY=你的key
+.venv/bin/iqagent chat
+.venv/bin/iqagent web          # 本地网页版，打开 http://127.0.0.1:8765
+
+# 挂到 dsh / Claude Code / Codex 上
+.venv/bin/iqagent mcp-config   # 打印配置
+
+# 运行测试
+.venv/bin/pytest
+```
+
+图片很大或很多时不用上传：在对话里直接写本地路径（或把文件拖进终端），工具会直接读原图。
+
+## 接入能力
+
+实验室成员把自己的模型接进来，只需要三步：`iqagent new` → 填写接入文件 → `iqagent check`。详见 [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md)。
+
+## 目录
+
+| 位置 | 内容 |
+|---|---|
+| `iqagent/` | 框架代码，说明见 [docs/FRAMEWORK.md](docs/FRAMEWORK.md) |
+| `capabilities/` | 能力目录（实验室维护）：每项能力的定义、口语词表 |
+| `implementations/` | 能力实现（模型作者提供）：目前是 5 个 mock 和接入模板 `_template/` |
+| `examples/images/` | 示例图片 |
+| `tests/` | 测试 |
+| `data/` | 运行时数据：评估记录、导出的报告、上传的图片（不提交） |
 
 ## 本阶段覆盖的能力
 
 | 能力 | 输出 |
 |---|---|
 | 整体质量 | 分数 + 文字解释 |
-| 曝光 | 分数 + 偏向 |
+| 曝光 | 分数 + 偏向（偏暗 / 偏亮） |
 | 对比度 | 分数 |
-| 白平衡 | 分数 + 偏向 |
+| 白平衡 | 分数 + 偏向（偏暖 / 偏冷） |
 | 色彩 | 分数 |
-
-模糊、噪声、压缩伪影等失真类属性，以及美学、构图、人像、视频，本阶段不做，后续以接入模型或安装 skill 的方式补充。
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | 产品需求文档 v2（当前版本） |
-| [docs/DEMAND-RESEARCH.md](docs/DEMAND-RESEARCH.md) | 画质评估的需求侧调研：谁需要、什么场景、需要什么样的评估 |
-| [docs/COMPETITIVE-RESEARCH.md](docs/COMPETITIVE-RESEARCH.md) | 商业竞品调研（11 个类别、60 余个产品） |
+| [docs/PRD.md](docs/PRD.md) | 产品需求文档 v2.5（当前版本） |
+| [docs/FRAMEWORK.md](docs/FRAMEWORK.md) | 基础框架说明：结构、外壳、需求落实情况、目前的限制 |
+| [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md) | 能力接入指南（给模型作者） |
+| [docs/DEMAND-RESEARCH.md](docs/DEMAND-RESEARCH.md) | 画质评估的需求侧调研 |
+| [docs/COMPETITIVE-RESEARCH.md](docs/COMPETITIVE-RESEARCH.md) | 商业竞品调研 |
 | [docs/BRIEFING-MARKET-2026-09.md](docs/BRIEFING-MARKET-2026-09.md) | 竞品调研的汇报材料 |
 | [docs/RELATED-WORK.md](docs/RELATED-WORK.md) | 相关工作精读：AgenticIQA 与 IQA-T1 |
-| [docs/archive/PRD-v1.md](docs/archive/PRD-v1.md) | PRD v1，已被 v2 替代，仅存档 |
-| docs/assets/ | 架构示意图 |
+| [docs/archive/PRD-v1.md](docs/archive/PRD-v1.md) | PRD v1，仅存档 |

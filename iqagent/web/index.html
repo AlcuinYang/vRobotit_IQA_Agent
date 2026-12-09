@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IQAgent</title>
+<style>
+  :root {
+    --bg: #faf9f7; --panel: #f1efea; --text: #1f1f1f; --muted: #6b6b6b;
+    --border: #e2dfd8; --accent: #2f5d8a; --user: #ece9e2; --code: #f3f1ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); display: flex; height: 100vh; }
+
+  /* 左侧会话列表 */
+  #sidebar { width: 240px; background: var(--panel); border-right: 1px solid var(--border);
+             display: flex; flex-direction: column; padding: 14px; gap: 10px; }
+  #sidebar h1 { font-size: 17px; margin: 4px 4px 8px; }
+  #new-chat { border: 1px solid var(--border); background: white; border-radius: 8px; padding: 8px;
+              cursor: pointer; font-size: 14px; text-align: left; }
+  #new-chat:hover { background: #fafafa; }
+  #sessions { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .session { padding: 7px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session:hover { background: #e7e4dd; }
+  .session.active { background: #e0ddd5; }
+  #mode { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+  /* 主区域 */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 28px 0; }
+  .msg { max-width: 760px; margin: 0 auto 22px; padding: 0 24px; line-height: 1.7; font-size: 15px; }
+  .msg.user .bubble { background: var(--user); border-radius: 12px; padding: 10px 14px;
+                      display: inline-block; max-width: 85%; white-space: pre-wrap; }
+  .msg.user { text-align: right; }
+  .msg.user .bubble { text-align: left; }
+  .thumbs { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 6px; flex-wrap: wrap; }
+  .thumbs img { height: 110px; border-radius: 8px; border: 1px solid var(--border); }
+  .msg.assistant table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  .msg.assistant th, .msg.assistant td { border: 1px solid var(--border); padding: 5px 14px; text-align: left; }
+  .msg.assistant th { background: var(--panel); }
+  .msg.assistant code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .msg.assistant blockquote { border-left: 3px solid var(--border); margin: 8px 0; padding-left: 12px; color: var(--muted); }
+  .msg.assistant p { margin: 6px 0; }
+  .msg a { color: var(--accent); }
+
+  /* 工具调用（可展开） */
+  .tool { font-size: 13px; color: var(--muted); margin: 2px 0; }
+  .tool summary { cursor: pointer; list-style: none; }
+  .tool summary::before { content: "⏺ "; color: #3a8a5c; }
+  .tool.error summary::before { color: #b54a4a; }
+  .tool pre { background: var(--code); padding: 8px; border-radius: 6px; overflow-x: auto;
+              font-size: 12px; max-height: 260px; color: var(--text); }
+  .thinking { color: var(--muted); font-size: 14px; }
+
+  /* 输入框 */
+  #composer-wrap { padding: 0 24px 22px; }
+  #composer { max-width: 760px; margin: 0 auto; background: white; border: 1px solid var(--border);
+              border-radius: 14px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+  #attachments { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 12px; background: var(--panel); border-radius: 6px; padding: 3px 8px; margin-bottom: 6px; }
+  .chip button { border: none; background: none; cursor: pointer; color: var(--muted); }
+  #input { width: 100%; border: none; outline: none; resize: none; font: inherit; font-size: 15px;
+           min-height: 44px; max-height: 200px; }
+  #composer-bar { display: flex; justify-content: space-between; align-items: center; }
+  #composer-bar .hint { font-size: 12px; color: var(--muted); }
+  .btn { border: 1px solid var(--border); background: white; border-radius: 8px; padding: 5px 10px;
+         cursor: pointer; font-size: 13px; }
+  #send { background: var(--accent); color: white; border-color: var(--accent); }
+  #send:disabled { opacity: .5; cursor: default; }
+  #drop-mask { display: none; position: fixed; inset: 0; background: rgba(47,93,138,.08);
+               border: 3px dashed var(--accent); align-items: center; justify-content: center;
+               font-size: 18px; color: var(--accent); pointer-events: none; }
+  .empty { max-width: 760px; margin: 12vh auto 0; padding: 0 24px; color: var(--muted); line-height: 1.9; }
+  .empty h2 { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <h1>IQAgent</h1>
+  <button id="new-chat">＋ 新会话</button>
+  <div id="sessions"></div>
+  <div id="mode"></div>
+</div>
+
+<div id="main">
+  <div id="messages"></div>
+  <div id="composer-wrap">
+    <div id="composer">
+      <div id="attachments"></div>
+      <textarea id="input" rows="2" placeholder="例如：帮我评估一下这张图的画质（可以拖入图片，也可以直接写本地图片路径）"></textarea>
+      <div id="composer-bar">
+        <span>
+          <button class="btn" id="attach">上传图片</button>
+          <input type="file" id="file" accept="image/*" multiple hidden>
+          <span class="hint">Enter 发送，Shift+Enter 换行。大图或多图建议直接写路径。</span>
+        </span>
+        <button class="btn" id="send">发送</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="drop-mask">松开即可上传图片</div>
+
+<script>
+// ------------------------------------------------------------------
+// 会话：标题和消息保存在浏览器的 localStorage 里；对话历史在服务器内存里
+// ------------------------------------------------------------------
+const store = {
+  load() { return JSON.parse(localStorage.getItem("iqagent-sessions") || "[]"); },
+  save(sessions) { localStorage.setItem("iqagent-sessions", JSON.stringify(sessions)); },
+};
+let sessions = store.load();
+let current = null;          // 当前会话对象 {id, title, items: [...]}
+let pending = [];            // 待发送的图片 [{name, path, url}]
+
+const $ = (id) => document.getElementById(id);
+
+function newSession() {
+  current = { id: crypto.randomUUID(), title: "新会话", items: [] };
+  sessions.unshift(current);
+  store.save(sessions);
+  render();
+}
+
+function openSession(id) {
+  current = sessions.find((s) => s.id === id);
+  render();
+}
+
+// ------------------------------------------------------------------
+// 渲染
+// ------------------------------------------------------------------
+function render() {
+  $("sessions").innerHTML = "";
+  for (const s of sessions) {
+    const div = document.createElement("div");
+    div.className = "session" + (s === current ? " active" : "");
+    div.textContent = s.title;
+    div.onclick = () => openSession(s.id);
+    $("sessions").appendChild(div);
+  }
+
+  const box = $("messages");
+  box.innerHTML = "";
+  if (!current.items.length) {
+    box.innerHTML = `<div class="empty"><h2>图像质量评估</h2>
+      上传或拖入一张图片，或者直接写出图片的本地路径，然后说“评估一下画质”。<br>
+      也可以只问某一项，例如“这张图的白平衡怎么样”。<br>
+      评估完成后可以说“导出报告”。</div>`;
+  }
+  for (const item of current.items) box.appendChild(renderItem(item));
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderItem(item) {
+  const div = document.createElement("div");
+  div.className = "msg " + item.role;
+  if (item.role === "user") {
+    if (item.images && item.images.length) {
+      const thumbs = document.createElement("div");
+      thumbs.className = "thumbs";
+      for (const p of item.images) {
+        const img = document.createElement("img");
+        img.src = "/api/image?path=" + encodeURIComponent(p);
+        thumbs.appendChild(img);
+      }
+      div.appendChild(thumbs);
+    }
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = item.text;
+    div.appendChild(bubble);
+  } else if (item.role === "tool") {
+    const ok = item.ok !== false;
+    div.innerHTML = `<details class="tool ${ok ? "" : "error"}"><summary></summary><pre></pre></details>`;
+    div.querySelector("summary").textContent = `${item.name} · ${ok ? "完成" : "出错"}`;
+    div.querySelector("pre").textContent = JSON.stringify(item.detail, null, 2);
+  } else if (item.role === "thinking") {
+    div.innerHTML = `<div class="thinking">正在处理…</div>`;
+  } else {
+    div.innerHTML = markdown(item.text);
+  }
+  return div;
+}
+
+// 极简 Markdown：表格、标题、列表、引用、粗体、行内代码；报告路径转成下载链接
+function markdown(text) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (s) => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/(\/[^\s，。）)]*\/reports\/[^\s，。）)]+\.(?:html|md|csv))/g,
+             (p) => `<a href="/api/download?path=${encodeURIComponent(p)}" target="_blank">${p}</a>`);
+  const lines = text.split("\n");
+  let html = "", i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim().startsWith("|")) {                       // 表格
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(lines[i++]);
+      const cells = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      const body = rows.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+      html += "<table>" + body.map((r, k) =>
+        "<tr>" + cells(r).map((c) => k === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`).join("") + "</tr>"
+      ).join("") + "</table>";
+      continue;
+    }
+    if (/^#{1,4}\s/.test(line)) html += `<p><b>${inline(line.replace(/^#+\s/, ""))}</b></p>`;
+    else if (/^\s*[-*]\s/.test(line)) {                      // 列表
+      html += "<ul>";
+      while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) html += `<li>${inline(lines[i++].replace(/^\s*[-*]\s/, ""))}</li>`;
+      html += "</ul>";
+      continue;
+    }
+    else if (line.startsWith(">")) html += `<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`;
+    else if (line.trim()) html += `<p>${inline(line)}</p>`;
+    i++;
+  }
+  return html;
+}
+
+// ------------------------------------------------------------------
+// 上传图片
+// ------------------------------------------------------------------
+async function upload(files) {
+  for (const file of files) {
+    if (!file.type.startsWith("image/")) continue;
+    const res = await fetch("/api/upload", {
+      method: "POST", headers: { "X-Filename": encodeURIComponent(file.name) }, body: file,
+    });
+    const data = await res.json();
+    if (data.path) pending.push({ name: file.name, path: data.path });
+  }
+  renderAttachments();
+}
+
+function renderAttachments() {
+  $("attachments").innerHTML = "";
+  pending.forEach((p, k) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = "🖼 " + p.name + " ";
+    const x = document.createElement("button");
+    x.textContent = "×";
+    x.onclick = () => { pending.splice(k, 1); renderAttachments(); };
+    chip.appendChild(x);
+    $("attachments").appendChild(chip);
+  });
+}
+
+// ------------------------------------------------------------------
+// 发送
+// ------------------------------------------------------------------
+async function send() {
+  const text = $("input").value.trim();
+  if (!text && !pending.length) return;
+  const images = pending.map((p) => p.path);
+  // 上传的图片以路径的形式附在消息里，大脑据此调用评估工具
+  const message = (text || "评估一下这张图的画质") +
+    images.map((p) => `\n[已上传图片: ${p}]`).join("");
+
+  current.items.push({ role: "user", text: text || "评估一下这张图的画质", images });
+  if (current.title === "新会话") current.title = (text || "图片评估").slice(0, 20);
+  current.items.push({ role: "thinking" });
+  $("input").value = ""; pending = []; renderAttachments();
+  $("send").disabled = true;
+  render();
+
+  let data;
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: current.id, message }),
+    });
+    data = await res.json();
+  } catch (e) {
+    data = { error: String(e) };
+  }
+  current.items.pop();  // 去掉“正在处理”
+  if (data.error) {
+    current.items.push({ role: "assistant", text: "出错了：" + data.error });
+  } else {
+    for (const ev of data.events.filter((e) => e.kind === "tool_result")) {
+      current.items.push({ role: "tool", name: ev.name, ok: ev.ok, detail: ev.ok ? ev.output : ev.error });
+    }
+    current.items.push({ role: "assistant", text: data.reply });
+  }
+  store.save(sessions);
+  $("send").disabled = false;
+  render();
+}
+
+// ------------------------------------------------------------------
+// 事件绑定
+// ------------------------------------------------------------------
+$("send").onclick = send;
+$("new-chat").onclick = newSession;
+$("attach").onclick = () => $("file").click();
+$("file").onchange = (e) => { upload(e.target.files); e.target.value = ""; };
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+window.addEventListener("dragover", (e) => { e.preventDefault(); $("drop-mask").style.display = "flex"; });
+window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop-mask").style.display = "none"; });
+window.addEventListener("drop", (e) => {
+  e.preventDefault(); $("drop-mask").style.display = "none"; upload(e.dataTransfer.files);
+});
+
+fetch("/api/info").then((r) => r.json()).then((info) => {
+  const names = info.capabilities.filter((c) => c.available).map((c) => c.name).join("、");
+  $("mode").innerHTML = (info.mode === "offline" ? "离线演示模式" : "大脑：" + info.model) +
+    "<br>可评估：" + names;
+});
+
+if (sessions.length) { current = sessions[0]; render(); } else newSession();
+</script>
+</body>
+</html>

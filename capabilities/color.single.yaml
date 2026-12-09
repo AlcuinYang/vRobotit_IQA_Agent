@@ -1,0 +1,15 @@
+# 能力定义：色彩 × 单图评价
+id: color.single
+name: 色彩
+object: color
+task: single
+version: 1.0.0
+order: 50
+description: 色彩是否鲜明、饱和度是否合适
+include_in_general: true
+aliases: [颜色, 饱和度, 色彩丰富度]
+outputs:
+  score: true
+procedure:
+  version: 1.0.0
+  description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好

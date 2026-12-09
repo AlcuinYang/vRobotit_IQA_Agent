@@ -1,0 +1,20 @@
+# 能力定义：曝光 × 单图评价
+id: exposure.single
+name: 曝光
+object: exposure
+task: single
+version: 1.0.0
+order: 20
+description: 画面整体亮度是否合适，并说明偏暗还是偏亮
+include_in_general: true
+aliases: [亮度, 明暗, 曝光度]
+outputs:
+  score: true
+  direction:
+    labels:              # 实现输出的取值 → 呈现给用户的说法
+      dark: 偏暗
+      normal: 曝光正常
+      bright: 偏亮
+procedure:
+  version: 1.0.0
+  description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好

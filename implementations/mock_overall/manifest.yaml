@@ -1,0 +1,22 @@
+# 整体质量的 mock 实现：综合亮度、对比度、清晰度的粗略统计，并生成一段文字解释。
+# 仅用于搭建和演示框架。
+id: mock-overall
+capability: overall.single
+kind: lab_model
+version: 0.1.0
+mock: true
+author: IQAgent 框架
+source: 无（mock）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: mos                    # 平均意见分，1–5
+  score_range: [1, 5]
+  higher_is_better: true
+  explanation: explanation      # 文字解释的字段名
+
+applicability:
+  min_side: 32

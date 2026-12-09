@@ -1,0 +1,20 @@
+# 色彩的 mock 实现：用 Hasler–Süsstrunk 色彩丰富度指标粗略模拟，仅用于搭建和演示框架。
+id: mock-color
+capability: color.single
+kind: lab_model
+version: 0.1.0
+mock: true
+author: IQAgent 框架
+source: 无（mock）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: colorfulness
+  score_range: [0, 80]
+  higher_is_better: true
+
+applicability:
+  min_side: 32

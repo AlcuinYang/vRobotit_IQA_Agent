@@ -1,0 +1,17 @@
+# 能力定义：整体质量 × 单图评价
+# 能力定义由实验室统一维护，模型作者不需要改这个文件。
+id: overall.single
+name: 整体质量
+object: overall          # 评价对象
+task: single             # 任务形式：single 单图评价
+version: 1.0.0           # 定义的版本（评什么、输出什么改了就升版本）
+order: 10                # 展示顺序，小的在前
+description: 图像整体的感知质量，附带文字解释
+include_in_general: true # 用户笼统地问“画质怎么样”时是否评这一项
+aliases: [总体质量, 综合质量, 画质, 图像质量, 质量]
+outputs:
+  score: true
+  explanation: true      # 模型会给出一段文字解释
+procedure:
+  version: 1.0.0         # 评价规程的版本（计分方法改了就升版本）
+  description: 模型原始分数按其登记的分数范围线性换算到 0–100，越高越好

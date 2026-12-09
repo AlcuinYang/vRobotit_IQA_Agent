@@ -1,0 +1,12 @@
+# 口语词表（F23）：用户的口语化说法 → 相关的能力。由实验室整理，随时补充。
+# 大脑会参考这张表，把“发灰”之类的说法对应到要评的能力，并在回复里说明对应关系。
+发灰: [contrast.single, color.single]
+灰蒙蒙: [contrast.single, color.single]
+不通透: [contrast.single, exposure.single]
+太暗: [exposure.single]
+看不清暗部: [exposure.single, contrast.single]
+过曝: [exposure.single]
+发黄: [white_balance.single]
+发蓝: [white_balance.single]
+颜色寡淡: [color.single]
+颜色太艳: [color.single]
