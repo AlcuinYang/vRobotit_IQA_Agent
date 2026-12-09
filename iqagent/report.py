@@ -46,7 +46,12 @@ def export_report(assessment: Assessment, report_text: str, reports_dir: Path, f
     path = reports_dir / f"report-{assessment.id}-{datetime.now():%H%M%S}.{fmt}"
     data = _report_data(assessment, report_text)
     if fmt == "md":
-        path.write_text(to_markdown(data), encoding="utf-8")
+        preview_name = None
+        if (data["is_region"] or data["is_pair"]) and data["thumbnail"]:
+            preview = path.with_suffix(".jpg")
+            preview.write_bytes(data["thumbnail"])
+            preview_name = preview.name
+        path.write_text(to_markdown(data, preview_name), encoding="utf-8")
     elif fmt == "html":
         path.write_text(to_html(data), encoding="utf-8")
     elif fmt == "docx":
@@ -193,7 +198,7 @@ def _meta_line(data: Dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- Markdown
 
-def to_markdown(data: Dict[str, Any]) -> str:
+def to_markdown(data: Dict[str, Any], preview_name: Optional[str] = None) -> str:
     lines = [f"# {data['title']}", ""]
     if data["is_pair"]:
         lines.append(f"- 图 A：`{data['image_path']}`（{data['size']}）")
@@ -204,6 +209,10 @@ def to_markdown(data: Dict[str, Any]) -> str:
             reg = data["region"]
             lines.append(f"- 局部区域：`x={reg['x']}, y={reg['y']}, width={reg['width']}, height={reg['height']}`")
     lines += [f"- 评估时间：{data['created_at']}", f"- 评估编号：{data['id']}", ""]
+
+    if preview_name:
+        alt = "图 A 与图 B 并排预览" if data["is_pair"] else "带局部区域框的原图预览"
+        lines += [f"![{alt}]({preview_name})", ""]
 
     if data["is_pair"]:
         lines += ["| 项目 | 图 A | 图 B | 对比结论 |", "|---|---|---|---|"]

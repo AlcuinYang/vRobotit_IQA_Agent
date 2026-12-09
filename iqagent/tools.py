@@ -49,6 +49,7 @@ _REGION_PARAM = {
         "y": {"type": "number", "description": "左上角纵坐标（像素或 0~1 比例）"},
         "width": {"type": "number", "description": "区域宽度（像素或 0~1 比例）"},
         "height": {"type": "number", "description": "区域高度（像素或 0~1 比例）"},
+        "normalized": {"type": "boolean", "description": "可选：true 表示比例坐标，false 表示像素坐标"},
     },
     "required": ["x", "y", "width", "height"],
 }

@@ -73,16 +73,17 @@ def extract_image_stats(image_path: Path, include_histogram: bool = False) -> Di
         hist = gray.histogram()
         total = max(1, sum(hist))
         cdf = 0
-        p05 = p50 = p95 = 0
+        p05 = p50 = p95 = None
         for level, count in enumerate(hist):
             cdf += count
             frac = cdf / total
-            if p05 == 0 and frac >= 0.05:
+            if p05 is None and frac >= 0.05:
                 p05 = level
-            if p50 == 0 and frac >= 0.50:
+            if p50 is None and frac >= 0.50:
                 p50 = level
-            if p95 == 0 and frac >= 0.95:
+            if p95 is None and frac >= 0.95:
                 p95 = level
+                break
 
         shadow_clip_pct = round(sum(hist[:8]) / total * 100.0, 2)       # luma < ~3%
         highlight_clip_pct = round(sum(hist[248:]) / total * 100.0, 2)  # luma > ~97%

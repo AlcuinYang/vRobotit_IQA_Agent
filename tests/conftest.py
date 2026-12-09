@@ -46,3 +46,47 @@ def settings(tmp_path):
 @pytest.fixture
 def hub(settings):
     return Hub(settings)
+
+
+@pytest.fixture
+def serve_http():
+    """在回环地址启动测试服务，结束时关闭监听与服务线程。"""
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+
+    servers = []
+
+    def start(handler):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread.start()
+        servers.append((server, thread))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    yield start
+    for server, thread in servers:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.fixture
+def register_implementation(settings):
+    """在隔离目录注册一个最小测试模型。"""
+    import yaml
+
+    def register(model_id, capability, source=None, *, call=None, output=None, applicability=None):
+        folder = settings.implementations_dir / model_id
+        folder.mkdir()
+        manifest = {
+            "id": model_id, "capability": capability, "kind": "lab_model",
+            "version": "1.0.0", "mock": False,
+            "call": call or {"type": "python", "function": "impl.py:evaluate"},
+            "output": output or {"score": "score", "score_range": [0, 100]},
+            "applicability": applicability or {},
+        }
+        (folder / "manifest.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+        if source is not None:
+            (folder / "impl.py").write_text(source, encoding="utf-8")
+
+    return register

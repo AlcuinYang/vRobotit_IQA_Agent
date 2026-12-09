@@ -143,11 +143,11 @@ def test_llm_brain_with_fake_endpoint(hub, images):
     assert requests[1]["messages"][-1]["role"] == "tool"            # 工具结果交回给大脑
 
 
-def test_vlm_api_skill_single_call_and_priority(settings, images, monkeypatch):
-    """配置 VLM key 后，5 项基础属性自动走 api_skill，且同图只发起 1 次多模态请求。"""
+@pytest.fixture
+def fake_vlm(settings, monkeypatch, serve_http):
+    """通过真实 HTTP 请求访问本地 OpenAI 兼容测试端点。"""
     from iqagent import vlm_skill
 
-    vlm_skill._VLM_CACHE.clear()
     received = []
 
     class FakeVLM(BaseHTTPRequestHandler):
@@ -176,28 +176,78 @@ def test_vlm_api_skill_single_call_and_priority(settings, images, monkeypatch):
             self.end_headers()
             self.wfile.write(out)
 
-    server = HTTPServer(("127.0.0.1", 0), FakeVLM)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        base_url = f"http://127.0.0.1:{server.server_port}"
-        monkeypatch.setenv("IQAGENT_VLM_API_KEY", "fake-key")
-        monkeypatch.setenv("IQAGENT_VLM_BASE_URL", base_url)
-        monkeypatch.setenv("IQAGENT_VLM_MODEL", "fake-vlm")
-        settings.vlm_api_key = "fake-key"
-        settings.vlm_base_url = base_url
-        settings.vlm_model = "fake-vlm"
+    settings.vlm_api_key = "fake-key"
+    settings.vlm_base_url = serve_http(FakeVLM)
+    settings.vlm_model = "fake-vlm"
+    monkeypatch.setattr(vlm_skill, "load_settings", lambda: settings)
+    monkeypatch.setattr(vlm_skill, "_VLM_CACHE", {})
+    monkeypatch.setattr(vlm_skill, "_INFLIGHT_LOCKS", {})
+    return received
 
-        result = Hub(settings).assess(str(images["dark"]))
-    finally:
-        server.shutdown()
-        vlm_skill._VLM_CACHE.clear()
 
+def test_vlm_api_skill_single_call_and_priority(settings, images, monkeypatch, fake_vlm):
+    """5 项同时到达 Singleflight，且同图只发起 1 次多模态 HTTP 请求。"""
+    from iqagent import vlm_skill
+
+    gate = threading.Barrier(5, timeout=5)
+    get_lock = vlm_skill._get_inflight_lock
+
+    def synchronize(cache_key):
+        gate.wait()
+        return get_lock(cache_key)
+
+    monkeypatch.setattr(vlm_skill, "_get_inflight_lock", synchronize)
+    result = Hub(settings).assess(str(images["dark"]))
+
+    received = fake_vlm
     assert len(received) == 1                                       # 5 项属性合并为 1 次 VLM 调用
     user_parts = received[0]["messages"][1]["content"]
     assert any(p.get("type") == "image_url" for p in user_parts)    # 传了原图预览
     assert "shadow_clip_pct" in user_parts[0]["text"]               # 附带原图像素统计
     by_cap = {r.capability: r for r in result.results}
-    assert all(r.implementation.startswith("vlm-") and not r.mock for r in result.results)
+    assert len(by_cap) == 5
+    assert all(r.status == "ok" and r.implementation.startswith("vlm-") and not r.mock for r in result.results)
     assert by_cap["exposure.single"].score == 38 and by_cap["exposure.single"].direction == "偏暗"
     assert by_cap["white_balance.single"].score == 82 and by_cap["white_balance.single"].direction == "无明显偏色"
     assert "偏暗" in by_cap["overall.single"].explanation
+
+
+def test_online_model_mount_and_fallback(settings, images, fake_vlm, register_implementation):
+    register_implementation(
+        "lab-color", "color.single", 'def evaluate(path):\n    return {"score": 91}\n',
+    )
+    hub = Hub(settings)
+    mock_id = "lab-exposure-demo"
+    image_path = str(images["dark"])
+
+    def card(model_id):
+        return next(item for item in hub.capability_page()["cards"] if item["id"] == model_id)
+
+    def assess(capability):
+        result = hub.assess(image_path, [capability]).results[0]
+        assert result.status == "ok", result.reason
+        return result
+
+    mock_card = card(mock_id)
+    assert mock_card["mock"] is True and mock_card["mounted"] is False
+    assert mock_card["overridden_by"] == hub.choose("exposure.single").name
+    assert assess("曝光").implementation == "vlm-exposure"
+
+    hub.set_mounted(mock_id, True)
+    assert mock_id in json.loads(hub.mounts_file.read_text(encoding="utf-8"))["forced"]
+    assert card(mock_id)["mounted"] is True
+    result = assess("曝光")
+    assert result.implementation == mock_id and result.mock is True
+
+    hub.set_mounted(mock_id, False)
+    assert mock_id not in json.loads(hub.mounts_file.read_text(encoding="utf-8")).get("forced", [])
+    assert card(mock_id)["mounted"] is False
+    assert assess("曝光").implementation == "vlm-exposure"
+
+    assert card("lab-color")["mounted"] is True and card("lab-color")["mock"] is False
+    result = assess("色彩")
+    assert result.implementation == "lab-color" and result.score == 91
+    hub.set_mounted("lab-color", False)
+    assert card("lab-color")["mounted"] is False
+    assert assess("色彩").implementation == "vlm-color"
+    assert len(fake_vlm) == 1

@@ -94,6 +94,8 @@ class CapabilityResult:
                 view[key] = value
         if self.composed:
             view["composed"] = True
+            if self.composition is not None:
+                view["composition"] = self.composition
         return view
 
     @classmethod
@@ -415,7 +417,7 @@ class Hub:
                     crop_sha,
                     box.width,
                     box.height,
-                    image_format,
+                    "png",
                     respect_mounts,
                     task_input=TaskInput(task="region", image_path=crop_path, region=box, pre_cropped=True),
                     is_region=True,

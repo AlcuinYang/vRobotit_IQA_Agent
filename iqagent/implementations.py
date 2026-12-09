@@ -81,7 +81,6 @@ class RegionBox:
             and 0.0 <= raw_y <= 1.0
             and 0.0 < raw_w <= 1.0
             and 0.0 < raw_h <= 1.0
-            and not (raw_w == 1.0 and raw_h == 1.0 and (raw_x > 0 or raw_y > 0))
         )
         # 若显式标记 normalized=False 且传入了 1 像素，允许像素模式；默认 <=1 按比例解释
         if spec.get("normalized") is False:
@@ -97,11 +96,12 @@ class RegionBox:
         else:
             x, y, w, h = int(round(raw_x)), int(round(raw_y)), int(round(raw_w)), int(round(raw_h))
 
-        x = max(0, min(x, image_width - 1))
-        y = max(0, min(y, image_height - 1))
-        w = max(1, min(w, image_width - x))
-        h = max(1, min(h, image_height - y))
-        return cls(x=x, y=y, width=w, height=h)
+        right = min(x + max(1, w), image_width)
+        bottom = min(y + max(1, h), image_height)
+        x, y = max(0, x), max(0, y)
+        if right <= x or bottom <= y:
+            raise ValueError("局部区域与图片没有重叠")
+        return cls(x=x, y=y, width=right - x, height=bottom - y)
 
 
 @dataclass

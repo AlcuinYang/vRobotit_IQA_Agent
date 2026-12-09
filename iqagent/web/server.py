@@ -16,7 +16,7 @@
     GET  /api/batch?id=...       查询批量评估作业实时进度
     POST /api/export             导出四格式报告（pdf / docx / html / md）
     POST /api/upload             上传图片（原样保存）
-    GET  /api/image?path=        安全预览图片（仅允许工作区、上传目录、示例图及已评估记录中的图片）
+    GET  /api/image?path=        安全预览图片（仅允许工作区、上传目录及已评估记录中的图片）
     GET  /api/image-stats?path=  提取原图 100% 分辨率像素客观统计与 RGB/亮度直方图
     GET  /api/download?path=     下载导出的报告或批量 CSV（仅限 data/reports/）
 """
@@ -351,13 +351,12 @@ class WebApp:
         return path
 
     def is_allowed_image(self, resolved_path: Path) -> bool:
-        """限制网页接口只能读取：上传目录、当前工作区、仓库示例目录，以及已被显式评估记录在案的图片。"""
+        """限制网页接口只读取上传目录、当前工作区和已评估记录中的图片。"""
         if resolved_path.suffix.lower() not in IMAGE_EXTENSIONS or not resolved_path.is_file():
             return False
         allowed_roots = [
             self.hub.settings.uploads_dir.resolve(),
             self.hub.settings.workspace.resolve(),
-            (REPO_ROOT / "examples").resolve(),
         ]
         for root in allowed_roots:
             if resolved_path == root or root in resolved_path.parents:
