@@ -12,3 +12,7 @@ data/
 .env.local
 
 .DS_Store
+
+# 打包客户端的产物
+dist/
+packaging/build/

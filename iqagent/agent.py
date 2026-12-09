@@ -52,7 +52,7 @@ class Agent:
         touched_assessment_ids: List[str] = []
 
         def handle_delta(chunk: str) -> None:
-            self.on_event("text_delta", {"delta": chunk})
+            self._emit("text_delta", {"delta": chunk})
 
         for _ in range(MAX_STEPS):
             if stream_tokens:
@@ -79,7 +79,7 @@ class Agent:
             args = json.loads(call["function"].get("arguments") or "{}")
         except json.JSONDecodeError:
             args = {}
-        self.on_event("tool_call", {"name": name, "arguments": args})
+        self._emit("tool_call", {"name": name, "arguments": args})
 
         assessment_id: Optional[str] = None
         try:
@@ -87,13 +87,22 @@ class Agent:
             if isinstance(output, dict) and isinstance(output.get("assessment_id"), str):
                 assessment_id = output["assessment_id"]
             content = json.dumps(output, ensure_ascii=False)
-            self.on_event("tool_result", {"name": name, "ok": True, "output": output})
+            ok_event = {"name": name, "ok": True, "output": output}
         except Exception as error:
             content = json.dumps({"error": f"{type(error).__name__}: {error}"}, ensure_ascii=False)
-            self.on_event("tool_result", {"name": name, "ok": False, "error": str(error)})
+            ok_event = {"name": name, "ok": False, "error": str(error)}
+        self._emit("tool_result", ok_event)
 
         self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
         return assessment_id
+
+    def _emit(self, kind: str, data: Dict[str, Any]) -> None:
+        """把事件推给界面。推送失败（例如用户中途刷新了页面）只放弃推送，这一轮照常跑完，
+        否则会话历史会停在“要求调用工具、却没有工具结果”的状态，之后每句话都会被大模型接口拒绝。"""
+        try:
+            self.on_event(kind, data)
+        except Exception:
+            pass
 
     def _record_f16_syntheses(
         self,

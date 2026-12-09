@@ -4,7 +4,7 @@
 1. 原图客观统计 + 多模态语义感知结合：先在 100% 原始分辨率上提取亮度分布、高光/暗部截断、
    对比度、中性灰色偏与色彩丰富度，再与限幅预览图（长边 <= 1280px）一起发送给多模态 API。
 2. 同图单次合并调用 + Singleflight 并发防重 + SQLite 持久化缓存：
-   按 (image_sha256, model, base_url) 缓存单次结构化评估结果；即使多线程同时请求同一张图的 5 个属性，
+   按 (image_sha256, model, base_url, 提示词指纹) 缓存单次结构化评估结果；即使多线程同时请求同一张图的 5 个属性，
    也严格只发起 1 次多模态请求，降低约 80% 视觉 Token 成本与延迟，且进程重启后缓存依旧生效。
 3. 去人设、契约化规格：不使用“你是资深专家”类角色扮演提示，直接给出客观判据表与严格 JSON 结构。
 """
@@ -25,10 +25,10 @@ from PIL import Image, ImageStat
 from .cache import PersistentCache
 from .config import load_settings
 
-# (sha256, model, base_url) -> full parsed response dict
-_VLM_CACHE: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+# (sha256, model, base_url, 提示词指纹) -> full parsed response dict
+_VLM_CACHE: Dict[Tuple[str, ...], Dict[str, Any]] = {}
 _CACHE_LOCK = threading.Lock()
-_INFLIGHT_LOCKS: Dict[Tuple[str, str, str], threading.Lock] = {}
+_INFLIGHT_LOCKS: Dict[Tuple[str, ...], threading.Lock] = {}
 
 MAX_PREVIEW_SIDE = 1280
 
@@ -234,7 +234,13 @@ def _normalize_payload(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _get_inflight_lock(cache_key: Tuple[str, str, str]) -> threading.Lock:
+def cache_identity(sha256: str, model: str, base_url: str) -> Tuple[str, ...]:
+    """缓存的键。包含提示词（TASK_SPEC）的指纹：改了评分标准，旧结果自动失效，不用手动清缓存。"""
+    spec_fingerprint = hashlib.sha256(TASK_SPEC.encode("utf-8")).hexdigest()[:12]
+    return (sha256, model, base_url, spec_fingerprint)
+
+
+def _get_inflight_lock(cache_key: Tuple[str, ...]) -> threading.Lock:
     with _CACHE_LOCK:
         lock = _INFLIGHT_LOCKS.get(cache_key)
         if lock is None:
@@ -265,8 +271,8 @@ def evaluate_all_attributes(
 
     path = Path(image_path)
     sha = _file_sha256(path)
-    cache_key = (sha, mdl, url)
-    disk_key = f"{sha}|{mdl}|{url}"
+    cache_key = cache_identity(sha, mdl, url)
+    disk_key = "|".join(cache_key)
     disk_cache = PersistentCache(settings.cache_db) if use_cache else None
 
     key_lock = _get_inflight_lock(cache_key) if use_cache else threading.Lock()

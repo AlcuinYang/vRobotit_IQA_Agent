@@ -1,14 +1,41 @@
-// F16 Slide-over Trace Inspector Drawer Component
+// 评估记录详情抽屉：先给用户看渲染好的结果（评分卡 + 报告），技术细节折叠在最后供实验室排查（F16 / F17）
 import { computed } from "vue";
 import { state, closeTraceDrawer } from "../store.js";
+import { renderMarkdown, cleanAssistantProse } from "../markdown.js";
+import AssessmentCard from "./AssessmentCard.js";
+
+const TASK_LABELS = { single: "单图评价", region: "局部评价", pair: "双图对比" };
+const STATUS_LABELS = {
+  ok: "完成",
+  failed: "未取得结果",
+  not_applicable: "不适用",
+  no_implementation: "暂无实现",
+  not_mounted: "未挂载",
+};
+const SOURCE_LABELS = { agent: "对话", export_report: "导出报告", web_export: "网页导出" };
 
 export default {
   name: "TraceDrawer",
+  components: { AssessmentCard },
   setup() {
     const rec = computed(() => state.drawer.detail?.record || null);
     const pub = computed(() => state.drawer.detail?.public_view || null);
 
-    function fmtJson(obj) {
+    // 最新的一份报告放在最前面，更早的折叠起来
+    const syntheses = computed(() => [...(rec.value?.syntheses || [])].reverse());
+    const latest = computed(() => syntheses.value[0] || null);
+    const earlier = computed(() => syntheses.value.slice(1));
+    const warnings = computed(() => (latest.value?.checks || []).filter((c) => c.level === "warn"));
+
+    function reportHtml(text) {
+      return renderMarkdown(cleanAssistantProse(text, true));
+    }
+
+    function formatTime(iso) {
+      return String(iso || "").replace("T", " ");
+    }
+
+    function rawJson(obj) {
       try {
         return JSON.stringify(obj, null, 2);
       } catch {
@@ -17,11 +44,9 @@ export default {
     }
 
     return {
-      state,
-      rec,
-      pub,
-      closeTraceDrawer,
-      fmtJson,
+      state, rec, pub, latest, earlier, warnings,
+      TASK_LABELS, STATUS_LABELS, SOURCE_LABELS,
+      closeTraceDrawer, reportHtml, formatTime, rawJson,
     };
   },
   template: `
@@ -29,8 +54,10 @@ export default {
       <aside class="trace-drawer">
         <div class="drawer-head">
           <div>
-            <h3>评估过程回看（F16 / F17）</h3>
-            <div class="drawer-sub mono">#{{ state.drawer.assessmentId }}</div>
+            <h3>评估记录</h3>
+            <div class="drawer-sub" v-if="rec">
+              {{ formatTime(rec.created_at) }} · {{ TASK_LABELS[rec.task] || rec.task }}
+            </div>
           </div>
           <button class="ghost-btn" title="关闭" @click="closeTraceDrawer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -40,103 +67,73 @@ export default {
         </div>
 
         <div class="drawer-body">
-          <div v-if="state.drawer.loading" style="color: var(--muted); font-size: 13.5px;">正在读取评估记录…</div>
-          <div v-else-if="state.drawer.error" style="color: var(--low); font-size: 13.5px;">读取失败：{{ state.drawer.error }}</div>
+          <div v-if="state.drawer.loading" class="record-hint">正在读取评估记录…</div>
+          <div v-else-if="state.drawer.error" class="record-hint error">读取失败：{{ state.drawer.error }}</div>
 
-          <template v-else-if="rec">
-            <!-- Input & Digest -->
+          <template v-else-if="rec && pub">
+            <!-- 评估结果：和对话里的评分卡一样 -->
+            <AssessmentCard :assessment="pub" />
+
+            <!-- 报告 -->
             <section class="trace-section">
-              <div class="trace-sec-title">
-                <span>输入图像与版本快照</span>
-                <span class="mini-tag">{{ rec.task || 'single' }}</span>
-              </div>
-              <div style="font-size: 12.5px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 4px;">
-                <div><b>主图路径：</b><span class="mono">{{ rec.image_path }}</span> ({{ rec.width }}×{{ rec.height }}, {{ rec.image_format }})</div>
-                <div><b>SHA256：</b><span class="mono" style="word-break: break-all;">{{ rec.image_sha256 }}</span></div>
-                <div v-if="rec.second_image">
-                  <b>对比图 B：</b><span class="mono">{{ rec.second_image.image_path }}</span> ({{ rec.second_image.width }}×{{ rec.second_image.height }})
-                </div>
-                <div v-if="rec.region">
-                  <b>局部区域：</b><span class="mono">x={{ rec.region.x }}, y={{ rec.region.y }}, width={{ rec.region.width }}, height={{ rec.region.height }}</span>
+              <div class="trace-sec-title"><span>评估报告</span></div>
+              <template v-if="latest">
+                <div v-if="latest.user_prompt" class="record-prompt">用户的问题：{{ latest.user_prompt }}</div>
+                <div class="prose" v-html="reportHtml(latest.report_text)"></div>
+              </template>
+              <div v-else class="record-hint">这次评估没有生成文字报告（例如在命令行里直接评估）。</div>
+            </section>
+
+            <!-- 报告和评分对不上的地方（自动核查，仅作提示） -->
+            <section v-if="warnings.length" class="trace-section">
+              <div class="trace-sec-title"><span>需要留意</span><span>{{ warnings.length }} 处</span></div>
+              <div class="check-list">
+                <div v-for="(chk, i) in warnings" :key="i" class="check-item warn">
+                  <span>⚠</span><span><b>{{ chk.item }}：</b>{{ chk.message }}</span>
                 </div>
               </div>
             </section>
 
-            <!-- Layer 1: Raw Model Outputs & 3-part Versions -->
-            <section class="trace-section">
-              <div class="trace-sec-title">
-                <span>① 各能力实现原始输出与三方版本号</span>
-                <span>共 {{ (rec.results || []).length }} 项</span>
+            <!-- 更早的报告 -->
+            <details v-if="earlier.length" class="record-details">
+              <summary>更早的报告（{{ earlier.length }} 份）</summary>
+              <div v-for="(syn, i) in earlier" :key="i" class="syn-card">
+                <div class="record-meta">{{ formatTime(syn.created_at) }} · {{ SOURCE_LABELS[syn.source] || syn.source }}</div>
+                <div class="prose" v-html="reportHtml(syn.report_text)"></div>
+              </div>
+            </details>
+
+            <!-- 技术细节：默认折叠，给实验室成员排查用 -->
+            <details class="record-details">
+              <summary>技术细节（供实验室排查）</summary>
+
+              <table class="record-table">
+                <tr><th>项目</th><th>状态</th><th>实现</th><th>版本（定义 / 规程 / 实现）</th><th>耗时</th></tr>
+                <tr v-for="r in rec.results" :key="r.capability">
+                  <td>{{ r.name }}<span v-if="r.composed" class="mini-tag">组合</span></td>
+                  <td>{{ STATUS_LABELS[r.status] || r.status }}<span v-if="r.mock" class="mini-tag warn">mock</span></td>
+                  <td class="mono">{{ r.implementation || '—' }}</td>
+                  <td class="mono">{{ r.definition_version || '—' }} / {{ r.procedure_version || '—' }} / {{ r.implementation_version || '—' }}</td>
+                  <td class="mono">{{ r.elapsed_ms != null ? r.elapsed_ms + ' ms' : '—' }}</td>
+                </tr>
+              </table>
+
+              <div class="record-meta">
+                图片：<span class="mono">{{ rec.image_path }}</span>（{{ rec.width }}×{{ rec.height }}，{{ rec.image_format }}）<br>
+                <template v-if="rec.second_image">图 B：<span class="mono">{{ rec.second_image.image_path }}</span><br></template>
+                SHA256：<span class="mono">{{ rec.image_sha256 }}</span><br>
+                评估编号：<span class="mono">{{ rec.id }}</span>
+                <template v-if="latest"><br>写报告的大脑：{{ latest.brain_model }}</template>
               </div>
 
-              <div v-for="r in rec.results" :key="r.capability" class="trace-cap-card">
-                <div class="trace-cap-top">
-                  <span class="trace-cap-name">
-                    {{ r.name }} <span class="mono" style="font-weight: 400; font-size: 12px; color: var(--muted);">({{ r.capability }})</span>
-                  </span>
-                  <div style="display: flex; gap: 6px; align-items: center;">
-                    <span v-if="r.composed" class="mini-tag">组合: {{ r.composition }}</span>
-                    <span v-if="r.mock" class="mini-tag warn">Mock</span>
-                    <span v-if="r.elapsed_ms != null" class="mini-tag mono">{{ r.elapsed_ms }}ms</span>
-                  </div>
+              <details class="record-details nested">
+                <summary>模型原始输出</summary>
+                <div v-for="r in rec.results" :key="r.capability">
+                  <div class="record-meta"><b>{{ r.name }}</b></div>
+                  <pre class="trace-json mono">{{ r.raw_output ? rawJson(r.raw_output) : (r.reason || '无') }}</pre>
                 </div>
-
-                <div class="trace-versions">
-                  定义 v{{ r.definition_version || '—' }} · 规程 v{{ r.procedure_version || '—' }} · 实现 <b>{{ r.implementation || '—' }}</b> v{{ r.implementation_version || '—' }}
-                </div>
-
-                <div v-if="r.status === 'ok'" style="font-size: 12.5px;">
-                  <template v-if="rec.task === 'pair'">
-                    换算结果：图 A = <b>{{ r.score_a }}</b>，图 B = <b>{{ r.score_b }}</b>，差值 = <b>{{ r.delta }}</b>（{{ r.winner }}）
-                  </template>
-                  <template v-else>
-                    换算后标准分：<b>{{ r.score }}</b> / 100 {{ r.direction ? ('（' + r.direction + '）') : '' }}
-                  </template>
-                </div>
-                <div v-else style="font-size: 12.5px; color: var(--mid);">
-                  状态：{{ r.status }} — {{ r.reason }}
-                </div>
-
-                <pre v-if="r.raw_output" class="trace-json mono">{{ fmtJson(r.raw_output) }}</pre>
-              </div>
-            </section>
-
-            <!-- Layer 2: Sanitized Public View fed to Brain -->
-            <section class="trace-section">
-              <div class="trace-sec-title">
-                <span>② 传给大脑的标准脱敏视图（F4 不含原始分数）</span>
-              </div>
-              <pre class="trace-json mono">{{ fmtJson(pub) }}</pre>
-            </section>
-
-            <!-- Layer 3: Brain Synthesis & Non-blocking Consistency Audit -->
-            <section class="trace-section">
-              <div class="trace-sec-title">
-                <span>③ 大脑整合报告与改写一致性核查（F8 / F16）</span>
-                <span>{{ (rec.syntheses || []).length }} 条记录</span>
-              </div>
-
-              <div v-if="!(rec.syntheses && rec.syntheses.length)" style="font-size: 13px; color: var(--muted);">
-                本次评估尚未关联大脑生成的文本报告（例如由命令行 <span class="mono">iqagent assess</span> 直接调用）。
-              </div>
-
-              <div v-for="(syn, idx) in rec.syntheses" :key="idx" class="syn-card">
-                <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); flex-wrap: wrap; gap: 6px;">
-                  <span>大脑：<b>{{ syn.brain_model }}</b>（来源：{{ syn.source }}）</span>
-                  <span class="mono">{{ (syn.created_at || '').replace('T', ' ') }} {{ syn.elapsed_ms ? ('· ' + syn.elapsed_ms + 'ms') : '' }}</span>
-                </div>
-                <div v-if="syn.user_prompt" style="font-size: 12.5px; color: var(--text-secondary);">
-                  <b>用户请求：</b>{{ syn.user_prompt }}
-                </div>
-                <div class="syn-report">{{ syn.report_text }}</div>
-                <div v-if="syn.checks && syn.checks.length" class="check-list">
-                  <div v-for="(chk, cIdx) in syn.checks" :key="cIdx" class="check-item" :class="chk.level">
-                    <span>{{ chk.level === 'warn' ? '⚠' : '✓' }}</span>
-                    <span><b>{{ chk.item }}：</b>{{ chk.message }}</span>
-                  </div>
-                </div>
-              </div>
-            </section>
+              </details>
+            </details>
           </template>
         </div>
       </aside>

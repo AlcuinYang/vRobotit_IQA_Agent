@@ -157,3 +157,33 @@ export async function streamChat(sessionId, message, handlers = {}) {
   buffer += decoder.decode();
   if (buffer.trim()) processBlock(buffer);
 }
+
+export async function fetchSettings() {
+  const res = await fetch("/api/settings");
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function saveSettings(values) {
+  const res = await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// 桌面客户端：用系统默认程序打开导出的报告（target="report"），或在访达中打开数据目录（target="data"）
+export async function openLocalFile(target, path = "") {
+  const res = await fetch("/api/open-file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target, path }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}

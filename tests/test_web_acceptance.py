@@ -155,7 +155,7 @@ def test_image_allowlist(settings, images, serve_http, tmp_path, monkeypatch):
     settings.workspace = images["folder"]
     examples = tmp_path / "repo" / "examples" / "images"
     examples.mkdir(parents=True)
-    monkeypatch.setattr(server, "REPO_ROOT", examples.parent.parent)
+    monkeypatch.setattr(server, "RESOURCE_ROOT", examples.parent.parent)
     unrelated = tmp_path / "unrelated.png"
     example = examples / "example.png"
     image_bytes = images["warm"].read_bytes()

@@ -11,6 +11,7 @@ import {
   openTraceDrawer,
   openImageInspector,
   sendMessage,
+  openReportFile,
 } from "../store.js";
 
 const FORMATS = [
@@ -60,9 +61,13 @@ export default {
         );
         if (data.path) {
           const href = downloadUrl(data.path);
-          const name = data.path.split("/").pop();
+          const name = data.path.split(/[\\/]/).pop();
           exportStatus.value = { ok: true, text: name, href };
-          window.open(href, "_blank");
+          if (state.info.desktop) {
+            openReportFile(data.path); // 客户端窗口里不能下载，直接用默认程序打开
+          } else {
+            window.open(href, "_blank");
+          }
         } else {
           const err = String(data.error || "导出失败");
           exportStatus.value = {
@@ -219,11 +224,11 @@ export default {
           <span>复制</span>
         </button>
 
-        <button class="act-icon-btn trace-btn" title="查看模型原始输出、版本与大脑合成记录 (F16)" @click="openTraceDrawer(item.assessmentId)">
+        <button class="act-icon-btn trace-btn" title="查看这次评估的完整记录" @click="openTraceDrawer(item.assessmentId)">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12h4l3-8 4 16 3-8h4"/>
           </svg>
-          <span>过程回看</span>
+          <span>评估记录</span>
         </button>
 
         <span v-if="exportStatus" class="export-feedback" :class="{ err: !exportStatus.ok }">

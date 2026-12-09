@@ -28,8 +28,9 @@ export function renderMarkdown(text) {
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(
-        /(\/[^\s，。）)]*\/reports\/[^\s，。）)]+\.(?:pdf|docx|html|md|csv))/gi,
-        (p) => `<a href="/api/download?path=${encodeURIComponent(p)}" target="_blank">${esc(p.split("/").pop())}</a>`
+        // 报告路径：macOS 是 /…/reports/x.pdf，Windows 是 C:\…\reports\x.pdf
+        /((?:[A-Za-z]:)?[\\/][^\s，。）)]*[\\/]reports[\\/][^\s，。）)]+\.(?:pdf|docx|html|md|csv))/gi,
+        (p) => `<a href="/api/download?path=${encodeURIComponent(p)}" target="_blank">${esc(p.split(/[\\/]/).pop())}</a>`
       );
 
   const lines = String(text || "").split("\n");

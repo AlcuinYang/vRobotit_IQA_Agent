@@ -5,7 +5,7 @@
     iqagent mcp                       作为 MCP 服务运行，供 dsh / Claude Code / Codex 挂载
     iqagent mcp-config                打印把 IQAgent 挂到 dsh / Claude Code / Codex 上的配置
     iqagent assess 图片...             不经过大脑，直接评估（支持 --compare 双图对比、--region 局部评估）
-    iqagent runs [--limit 20]         查看最近评估记录列表（F16 过程回看）
+    iqagent runs [--limit 20]         查看最近评估记录列表（F16 评估记录）
     iqagent inspect 评估编号           查看单次评估完整链路：原始输出、版本、换算结果、大脑报告与核查（F16）
     iqagent list                      查看能力目录、挂载状态和已接入的实现
     iqagent mount 模型id... / all      挂载实验室模型（默认都已挂载；网页的“特色模型”页也可以操作）
@@ -37,6 +37,8 @@ def main(argv=None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
 
+    sub.add_parser("desktop", help="以桌面客户端方式打开（独立窗口，需要 pip install -e \".[desktop]\"）")
+
     sub.add_parser("mcp", help="作为 MCP 服务运行（stdio）")
     sub.add_parser("mcp-config", help="打印挂载到 dsh / Claude Code / Codex 的配置")
 
@@ -46,10 +48,10 @@ def main(argv=None) -> None:
     p.add_argument("--compare", help="与另一张图片进行双图对比（paths 只填图 A）")
     p.add_argument("--region", help="只评估局部区域，格式 x,y,width,height（像素或 0~1 比例）")
 
-    p = sub.add_parser("runs", help="列出最近的评估记录（F16 过程回看）")
+    p = sub.add_parser("runs", help="列出最近的评估记录（F16 评估记录）")
     p.add_argument("--limit", type=int, default=20, help="最多显示多少条记录")
 
-    p = sub.add_parser("inspect", help="回看单次评估的完整原始输出、版本与大脑合成记录（F16）")
+    p = sub.add_parser("inspect", help="查看单次评估的完整原始输出、版本与大脑合成记录（F16）")
     p.add_argument("assessment_id", help="评估编号（可从 iqagent runs 获取）")
 
     sub.add_parser("list", help="查看能力目录、挂载状态和已接入的实现")
@@ -69,7 +71,7 @@ def main(argv=None) -> None:
 
     args = parser.parse_args(argv)
     handler = {
-        "chat": cmd_chat, "web": cmd_web, "mcp": cmd_mcp, "mcp-config": cmd_mcp_config,
+        "chat": cmd_chat, "web": cmd_web, "desktop": cmd_desktop, "mcp": cmd_mcp, "mcp-config": cmd_mcp_config,
         "assess": cmd_assess, "runs": cmd_runs, "inspect": cmd_inspect,
         "list": cmd_list, "mount": cmd_mount, "unmount": cmd_mount, "new": cmd_new, "check": cmd_check,
     }[args.command]
@@ -84,6 +86,8 @@ def cmd_chat(args) -> int:
     from .hub import Hub
 
     hub = Hub.from_env()
+    if args.offline:
+        hub.go_offline()  # 和网页版一致：离线时不调用任何外部接口
     try:
         brain = make_brain(hub.settings, hub.catalog, args.offline)
     except ValueError as error:
@@ -139,6 +143,12 @@ def cmd_web(args) -> int:
     from .web.server import run_server
 
     return run_server(args.host, args.port, args.offline)
+
+
+def cmd_desktop(args) -> int:
+    from .desktop import main as desktop_main
+
+    return desktop_main()
 
 
 def cmd_mcp(args) -> int:
@@ -225,7 +235,7 @@ def cmd_assess(args) -> int:
     return 0
 
 
-# ---------------------------------------------------------------- 过程回看（F16 / F17）
+# ---------------------------------------------------------------- 评估记录（F16 / F17）
 
 def cmd_runs(args) -> int:
     from .hub import Hub

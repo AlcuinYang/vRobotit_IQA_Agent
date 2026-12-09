@@ -170,6 +170,12 @@ class Hub:
     def from_env(cls) -> "Hub":
         return cls(load_settings())
 
+    def go_offline(self) -> None:
+        """离线模式：清空大模型的 key，不调用任何外部接口（多模态基础评估会自动让位给本地实现）。
+        网页和命令行的 --offline 都走这里，保证两边行为一致。"""
+        self.settings.llm_api_key = ""
+        self.settings.vlm_api_key = ""
+
     # ---------- 查询 ----------
 
     def implementations_for(self, capability_id: str) -> List[Implementation]:
@@ -722,8 +728,11 @@ class Hub:
             result.reason = reason
             return result
 
+        # 多模态基础评估（api_skill）自己按 模型 + 接口 + 提示词 缓存；这里再按实现版本缓存的话，
+        # 换模型或改提示词后会一直拿到旧结果，所以这一层只缓存其他类型的实现
+        use_cache = impl.kind != "api_skill"
         cache_key = (sha256, cap.id, cap.procedure_version, impl.id, impl.version)
-        cached = self._get_cached(cache_key)
+        cached = self._get_cached(cache_key) if use_cache else None
         if cached is not None:
             return cached
 
@@ -743,7 +752,8 @@ class Hub:
         result.explanation = parsed.explanation
         if parsed.direction is not None:
             result.direction = cap.direction_labels.get(parsed.direction, parsed.direction)
-        self._set_cached(cache_key, result)
+        if use_cache:
+            self._set_cached(cache_key, result)
         return result
 
     # ---------- 批量评估（并发 + 状态持久化 + 断点续跑） ----------
@@ -906,7 +916,7 @@ class Hub:
                 writer.writerow(row)
         return path
 
-    # ---------- 记录与过程回看（F16 / F17） ----------
+    # ---------- 评估记录（F16 / F17） ----------
 
     def _save(self, assessment: Assessment) -> None:
         with self._lock:
@@ -918,7 +928,7 @@ class Hub:
             tmp.replace(path)
 
     def get(self, assessment_id: str) -> Assessment:
-        """取回之前的评估结果，用于追问时不重新评估（F22）或过程回看（F16）。"""
+        """取回之前的评估结果，用于追问时不重新评估（F22）或查看评估记录（F16）。"""
         with self._lock:
             if assessment_id in self._assessments:
                 return self._assessments[assessment_id]
@@ -969,7 +979,7 @@ class Hub:
         return assessment
 
     def list_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
-        """列出最近的评估记录摘要，供 CLI `iqagent runs` 与网页“过程回看”页展示（F16）。"""
+        """列出最近的评估记录摘要，供 CLI `iqagent runs` 与网页“评估记录”页展示（F16）。"""
         if not self.settings.runs_dir.is_dir():
             return []
         files = sorted(self.settings.runs_dir.glob("*.json"), key=lambda p: p.name, reverse=True)

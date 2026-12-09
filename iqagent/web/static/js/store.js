@@ -9,6 +9,7 @@ import {
   fetchRuns,
   fetchRunDetail,
   streamChat,
+  openLocalFile,
 } from "./api.js";
 
 const STORAGE_SESSIONS = "iqagent-sessions";
@@ -43,7 +44,7 @@ function makeUuid() {
 export const state = reactive({
   theme: localStorage.getItem(STORAGE_THEME) || "light",
   sidebarCollapsed: localStorage.getItem(STORAGE_SIDEBAR) === "0" || window.innerWidth < 820,
-  activeView: "chat", // "chat" | "caps" | "traces"
+  activeView: "chat", // "chat" | "caps" | "traces" | "settings"
 
   // Server info
   info: { mode: "connecting", model: null, workspace: "", capabilities: [] },
@@ -180,6 +181,25 @@ export async function bootstrapApp() {
   }
   refreshCapabilities();
   refreshRuns();
+}
+
+// 设置页保存后重新读取模式（离线 / 在线模型）和能力目录
+export async function refreshInfo() {
+  try {
+    state.info = await fetchInfo();
+  } catch {
+    state.info = { mode: "disconnected", model: null, workspace: "", capabilities: [] };
+  }
+  refreshCapabilities();
+}
+
+// 桌面客户端里打开导出的报告：用系统默认程序（PDF 用预览、Word 用 Word）直接打开
+export async function openReportFile(path) {
+  try {
+    await openLocalFile("report", path);
+  } catch (err) {
+    showToast(err.message || "打开报告失败");
+  }
 }
 
 export async function refreshCapabilities() {

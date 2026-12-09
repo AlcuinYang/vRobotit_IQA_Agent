@@ -13,7 +13,8 @@ export default {
   setup() {
     const titleText = computed(() => {
       if (state.activeView === "caps") return "特色模型";
-      if (state.activeView === "traces") return "过程回看（F16）";
+      if (state.activeView === "traces") return "评估记录";
+      if (state.activeView === "settings") return "设置";
       if (currentSession.value && currentSession.value.items.length > 0) {
         return currentSession.value.title;
       }
@@ -48,13 +49,13 @@ export default {
         <button
           class="top-chip"
           :class="{ active: state.activeView === 'traces' }"
-          title="查看评估原始输出与改写记录 (F16)"
+          title="以往每次评估的结果和报告"
           @click="switchView(state.activeView === 'traces' ? 'chat' : 'traces')"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12h4l3-8 4 16 3-8h4"/>
           </svg>
-          <span>过程回看</span>
+          <span>评估记录</span>
         </button>
 
         <button

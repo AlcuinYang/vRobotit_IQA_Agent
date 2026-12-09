@@ -5,6 +5,7 @@ import TopBar from "./components/TopBar.js";
 import ChatView from "./components/ChatView.js";
 import ModelsView from "./components/ModelsView.js";
 import TracesView from "./components/TracesView.js";
+import SettingsView from "./components/SettingsView.js";
 import TraceDrawer from "./components/TraceDrawer.js";
 import ImageInspectorModal from "./components/ImageInspectorModal.js";
 import {
@@ -13,6 +14,7 @@ import {
   handleFileUpload,
   closeImageInspector,
   closeTraceDrawer,
+  openReportFile,
 } from "./store.js";
 
 export default {
@@ -23,6 +25,7 @@ export default {
     ChatView,
     ModelsView,
     TracesView,
+    SettingsView,
     TraceDrawer,
     ImageInspectorModal,
   },
@@ -65,6 +68,16 @@ export default {
       }
     }
 
+    // 客户端窗口里点报告链接不会下载，改成用系统默认程序打开（报告链接出现在导出提示和回复正文里）
+    function onReportLinkClick(e) {
+      if (!state.info.desktop) return;
+      const link = e.target.closest && e.target.closest('a[href^="/api/download?path="]');
+      if (!link) return;
+      e.preventDefault();
+      const path = new URL(link.href, location.origin).searchParams.get("path");
+      if (path) openReportFile(path);
+    }
+
     function onKeydown(e) {
       if (e.key === "Escape") {
         if (state.inspector.open) closeImageInspector();
@@ -80,6 +93,7 @@ export default {
       window.addEventListener("drop", onDrop);
       document.addEventListener("paste", onPaste);
       document.addEventListener("keydown", onKeydown);
+      document.addEventListener("click", onReportLinkClick);
     });
 
     onBeforeUnmount(() => {
@@ -89,6 +103,7 @@ export default {
       window.removeEventListener("drop", onDrop);
       document.removeEventListener("paste", onPaste);
       document.removeEventListener("keydown", onKeydown);
+      document.removeEventListener("click", onReportLinkClick);
     });
 
     return {
@@ -105,6 +120,7 @@ export default {
         <ChatView v-show="state.activeView === 'chat'" />
         <ModelsView v-if="state.activeView === 'caps'" />
         <TracesView v-if="state.activeView === 'traces'" />
+        <SettingsView v-if="state.activeView === 'settings'" />
       </div>
 
       <div v-if="dragging" class="drop-mask">

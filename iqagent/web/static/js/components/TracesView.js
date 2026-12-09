@@ -1,4 +1,4 @@
-// F16 Process Inspection History View
+// 评估记录列表（F16）：点一行打开渲染好的评估详情
 import { state, refreshRuns, openTraceDrawer } from "../store.js";
 
 const TASK_LABELS = {
@@ -37,8 +37,8 @@ export default {
       <div class="page-wrap">
         <div class="page-head">
           <div>
-            <h2>过程回看（F16 / F17）</h2>
-            <p>面向实验室成员排查：查看每次评估的模型原始输出、定义/规程/实现版本号、大脑合成报告及一致性核查</p>
+            <h2>评估记录</h2>
+            <p>以往每次评估的结果和报告，点开一条查看详情</p>
           </div>
           <button class="top-chip" @click="refreshRuns">
             <span>{{ state.runsLoading ? '刷新中…' : '刷新记录' }}</span>
@@ -48,15 +48,14 @@ export default {
         <div class="runs-table-card">
           <div class="runs-row head">
             <span>评估时间</span>
-            <span class="hide-sm">任务形式</span>
-            <span>评估对象</span>
+            <span class="hide-sm">类型</span>
+            <span>图片</span>
             <span>整体得分</span>
-            <span class="hide-sm">调用实现</span>
-            <span>报告核查</span>
+            <span class="hide-sm">报告</span>
           </div>
 
           <div v-if="!state.runs.length" class="runs-empty">
-            暂无评估记录。在对话中评估一张图片后即可在此回看完整内部过程。
+            暂无评估记录。在对话里评估一张图片后，这里会出现一条记录。
           </div>
 
           <div
@@ -71,13 +70,10 @@ export default {
             <span class="mono" style="font-weight: 600;">
               {{ r.overall_score != null ? (r.overall_score + ' / 100') : (r.capability_count + ' 项') }}
             </span>
-            <span class="hide-sm" style="font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-              {{ (r.implementations || []).join(', ') || '—' }}
-            </span>
-            <span>
-              <span v-if="r.warnings_count > 0" class="mini-tag warn">⚠ {{ r.warnings_count }} 提示</span>
-              <span v-else-if="r.has_synthesis" class="mini-tag ok">已核查</span>
-              <span v-else class="mini-tag">仅工具输出</span>
+            <span class="hide-sm">
+              <span v-if="r.warnings_count > 0" class="mini-tag warn">有报告 · {{ r.warnings_count }} 处留意</span>
+              <span v-else-if="r.has_synthesis" class="mini-tag ok">有报告</span>
+              <span v-else class="mini-tag">仅评分</span>
             </span>
           </div>
         </div>

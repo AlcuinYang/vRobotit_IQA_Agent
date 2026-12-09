@@ -1,4 +1,4 @@
-"""本地网页版服务端：承载对外展示与交互的主界面（Vue 3 模块化前端 + SSE 流式对话 + 过程回看 + 图像检视）。
+"""本地网页版服务端：承载对外展示与交互的主界面（Vue 3 模块化前端 + SSE 流式对话 + 评估记录 + 图像检视）。
 
 只用 Python 标准库 HTTP 服务实现，默认监听本机（127.0.0.1）。主要接口：
 
@@ -10,7 +10,7 @@
     POST /api/chat               同步对话接口（兼容旧调用）
     POST /api/chat/stream        SSE 流式对话接口（实时推送工具状态与逐字回复）
     POST /api/session/delete     删除会话并清理持久化上下文：{"session_id": "..."}
-    GET  /api/runs?limit=50      最近评估记录列表（F16 过程回看）
+    GET  /api/runs?limit=50      最近评估记录列表（F16 评估记录）
     GET  /api/run?id=...         单次评估的完整原始输出、版本与大脑合成核查（F16）
     POST /api/batch              异步启动或断点续跑批量评估作业
     GET  /api/batch?id=...       查询批量评估作业实时进度
@@ -19,23 +19,33 @@
     GET  /api/image?path=        安全预览图片（仅允许工作区、上传目录及已评估记录中的图片）
     GET  /api/image-stats?path=  提取原图 100% 分辨率像素客观统计与 RGB/亮度直方图
     GET  /api/download?path=     下载导出的报告或批量 CSV（仅限 data/reports/）
+    GET  /api/settings           设置页：大脑接口地址、模型名、是否已填 API key（不返回 key 本身）
+    POST /api/settings           保存设置并立即生效：{"api_key": "...", "base_url": "...", "model": "..."}
+    POST /api/open-file          桌面客户端专用：用系统默认程序打开导出的报告，或在访达中打开数据目录
+
+只接受来自本机地址的请求：请求头里的 Host 和 Origin 必须是 127.0.0.1 / localhost / ::1（或启动时 --host 指定的地址）。
+这样浏览器里打开的其他网站就不能借用户的浏览器向本服务发请求（发起对话、上传、批量评估等）。
+在局域网里用其他名字访问时，把名字加进环境变量 IQAGENT_ALLOWED_HOSTS（逗号分隔）。
 """
 
 import collections
 import json
 import mimetypes
+import os
 import re
+import subprocess
+import sys
 import threading
 import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 from ..agent import Agent
 from ..brains import make_brain
-from ..config import REPO_ROOT
+from ..config import RESOURCE_ROOT, config_file, save_config
 from ..hub import IMAGE_EXTENSIONS, Hub
 from ..report import export_report
 from ..vlm_skill import extract_image_stats
@@ -53,6 +63,30 @@ mimetypes.add_type("text/css", ".css")
 MAX_ACTIVE_SESSIONS = 64
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def allowed_hosts_for(bind_host: str = "127.0.0.1") -> set:
+    """允许访问本服务的主机名：本机地址 + 启动时绑定的地址 + IQAGENT_ALLOWED_HOSTS 里列出的。"""
+    hosts = set(LOCAL_HOSTS)
+    if bind_host and bind_host not in ("0.0.0.0", "::"):
+        hosts.add(bind_host.lower())
+    extra = os.environ.get("IQAGENT_ALLOWED_HOSTS", "")
+    hosts.update(h.strip().lower() for h in extra.split(",") if h.strip())
+    return hosts
+
+
+def _hostname(value: str) -> str:
+    """从 Host 头（如 127.0.0.1:8765、[::1]:8765）或 Origin（如 http://localhost:8765）里取出主机名。"""
+    if not value:
+        return ""
+    target = value if "://" in value else "//" + value
+    try:
+        return (urlsplit(target).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def _safe_session_id(raw: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9_-]", "", raw or "default")
     return (cleaned or "default")[:80]
@@ -61,17 +95,84 @@ def _safe_session_id(raw: str) -> str:
 class WebApp:
     """保存网页版运行状态：能力中心、大脑、LRU 会话缓存（带磁盘持久化）及后台批量任务跟踪。"""
 
-    def __init__(self, offline: bool, hub: Optional[Hub] = None):
-        self.hub = hub or Hub.from_env()
-        self.offline = offline
-        if offline:
-            # 离线演示模式不触发任何外部多模态 API 调用
-            self.hub.settings.llm_api_key = ""
-            self.hub.settings.vlm_api_key = ""
-        self.brain = make_brain(self.hub.settings, self.hub.catalog, offline)
+    def __init__(self, offline: bool, hub: Optional[Hub] = None, desktop: bool = False):
+        """offline=True 表示启动时指定了 --offline，之后填了 key 也保持离线。
+        没指定时，有 API key 就连大模型，没有就自动用离线演示模式（设置页填了 key 之后切换过来）。"""
+        self.offline_forced = offline
+        self.desktop = desktop  # 桌面客户端：导出的报告用系统默认程序打开，而不是在浏览器里下载
         self._sessions: "collections.OrderedDict[str, Agent]" = collections.OrderedDict()
         self._session_locks: Dict[str, threading.Lock] = {}
         self._store_lock = threading.Lock()
+        self._use_hub(hub or Hub.from_env())
+
+    def _use_hub(self, hub: Hub) -> None:
+        offline = self.offline_forced or not hub.settings.llm_api_key
+        if offline:
+            hub.go_offline()  # 离线演示模式不调用任何外部接口
+        brain = make_brain(hub.settings, hub.catalog, offline)
+        with self._store_lock:
+            self.hub, self.brain, self.offline = hub, brain, offline
+            # 已打开的会话还连着旧的大脑；清掉内存里的，下次请求从磁盘恢复并接上新的大脑
+            self._sessions.clear()
+
+    # ---------- 设置页 ----------
+
+    def settings_view(self) -> Dict[str, Any]:
+        settings = self.hub.settings
+        # 离线时 hub 里的 key 被清空了，从环境变量里看用户有没有保存过（和 load_settings 的读取顺序一致）
+        key = settings.llm_api_key or os.environ.get("IQAGENT_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY", "")
+        return {
+            "base_url": settings.llm_base_url,
+            "model": settings.llm_model,
+            "key_set": bool(key),
+            "key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("已填写" if key else ""),
+            "offline_forced": self.offline_forced,
+            "config_file": str(config_file()),
+            "data_dir": str(settings.data_dir),
+            "desktop": self.desktop,
+        }
+
+    def apply_settings(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """保存设置页填的值。api_key 留空表示不改；clear_key=true 表示删掉已保存的 key。"""
+        values: Dict[str, str] = {}
+        base_url = str(data.get("base_url") or "").strip()
+        model = str(data.get("model") or "").strip()
+        api_key = str(data.get("api_key") or "").strip()
+        if base_url:
+            if not base_url.startswith(("http://", "https://")):
+                raise ValueError("接口地址要以 http:// 或 https:// 开头")
+            values["IQAGENT_LLM_BASE_URL"] = base_url
+        if model:
+            values["IQAGENT_LLM_MODEL"] = model
+        if api_key:
+            values["IQAGENT_LLM_API_KEY"] = api_key
+        elif data.get("clear_key"):
+            values["IQAGENT_LLM_API_KEY"] = ""
+        if any(ch in value for value in values.values() for ch in "\r\n"):
+            raise ValueError("填写的内容不能换行")
+        if values:
+            save_config(values)
+            self._use_hub(Hub.from_env())
+        return self.settings_view()
+
+    def open_file(self, target: str, raw_path: str = "") -> None:
+        """桌面客户端里，用系统默认程序打开导出的报告，或在访达中打开数据目录。"""
+        if not self.desktop:
+            raise PermissionError("只有桌面客户端可以打开本机文件")
+        if target == "data":
+            path = self.hub.settings.data_dir
+            path.mkdir(parents=True, exist_ok=True)
+        else:
+            path = Path(raw_path).resolve()
+            reports = self.hub.settings.reports_dir.resolve()
+            if reports not in path.parents or not path.is_file():
+                raise PermissionError("只能打开导出的报告")
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        elif sys.platform.startswith("win"):
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
 
     # ---------- 会话持久化与 LRU 管理 ----------
 
@@ -217,7 +318,7 @@ class WebApp:
             items: List[Dict[str, str]] = [{"label": "选择本地图片", "action": "upload", "value": ""}]
             examples = self.hub.settings.workspace / "examples" / "images"
             if not examples.is_dir():
-                examples = REPO_ROOT / "examples" / "images"
+                examples = RESOURCE_ROOT / "examples" / "images"
             for fname, tag in [("dark.jpg", "暗光样张"), ("warm.jpg", "暖色样张")]:
                 if (examples / fname).is_file():
                     items.append({
@@ -273,13 +374,6 @@ class WebApp:
                     "action": "send",
                     "value": f"详细解读一下这张图的{cand['name']}表现",
                 })
-
-        if len(items) < 2 and "电商" not in message and "主图" not in message:
-            items.append({
-                "label": "按电商主图标准评估",
-                "action": "send",
-                "value": "以电商展示主图的标准看，这张图表现如何？",
-            })
 
         items.append({"label": "换一张图评估", "action": "upload", "value": ""})
         return items[:3]
@@ -364,16 +458,29 @@ class WebApp:
         return str(resolved_path) in self.hub.known_assessed_images()
 
 
-def make_handler(app: WebApp):
+def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
+    allowed = allowed_hosts or allowed_hosts_for()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt, *args):  # 不在终端里刷每个请求
             pass
 
+        def _request_allowed(self) -> bool:
+            """Host 必须是允许的地址（防 DNS 重绑定）；带 Origin 时也必须是允许的地址（防其他网站代发请求）。"""
+            if _hostname(self.headers.get("Host", "")) not in allowed:
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and _hostname(origin) not in allowed:
+                return False
+            return True
+
         # ---------- GET ----------
 
         def do_GET(self):
+            if not self._request_allowed():
+                return self._send_json({"error": "只接受来自本机地址的请求"}, 403)
             url = urlparse(self.path)
             query = parse_qs(url.query)
             try:
@@ -393,6 +500,7 @@ def make_handler(app: WebApp):
                     self._send_json({
                         "mode": "offline" if app.offline else "llm",
                         "model": None if app.offline else settings.llm_model,
+                        "desktop": app.desktop,
                         "workspace": str(settings.workspace),
                         **app.hub.overview(),
                     })
@@ -436,6 +544,8 @@ def make_handler(app: WebApp):
                     if content_type.startswith("text/"):
                         content_type += "; charset=utf-8"
                     self._send_file(path, content_type, download_name=path.name)
+                elif url.path == "/api/settings":
+                    self._send_json(app.settings_view())
                 else:
                     self._send_json({"error": "not found"}, 404)
             except KeyError as error:
@@ -446,9 +556,11 @@ def make_handler(app: WebApp):
         # ---------- POST ----------
 
         def do_POST(self):
-            url = urlparse(self.path)
             length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
+            body = self.rfile.read(length)  # 先读完请求体，拒绝时连接也能正常复用
+            if not self._request_allowed():
+                return self._send_json({"error": "只接受来自本机地址的请求"}, 403)
+            url = urlparse(self.path)
             try:
                 if url.path == "/api/chat":
                     data = json.loads(body or b"{}")
@@ -480,6 +592,19 @@ def make_handler(app: WebApp):
                     assessment = app.hub.record_synthesis(aid, report_text=report_text, source="web_export")
                     path = export_report(assessment, report_text, app.hub.settings.reports_dir, data.get("format"))
                     self._send_json({"path": str(path)})
+                elif url.path == "/api/settings":
+                    data = json.loads(body or b"{}")
+                    try:
+                        self._send_json(app.apply_settings(data))
+                    except ValueError as error:
+                        self._send_json({"error": str(error)}, 400)
+                elif url.path == "/api/open-file":
+                    data = json.loads(body or b"{}")
+                    try:
+                        app.open_file(data.get("target", "report"), data.get("path", ""))
+                        self._send_json({"ok": True})
+                    except PermissionError as error:
+                        self._send_json({"error": str(error)}, 403)
                 elif url.path == "/api/upload":
                     filename = unquote(self.headers.get("X-Filename", "image"))
                     path = app.save_upload(filename, body)
@@ -499,20 +624,23 @@ def make_handler(app: WebApp):
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
 
+            client_gone = {"value": False}
+
             def emit(event_name: str, payload: Dict[str, Any]) -> None:
+                # 页面已断开时不再推送；对话本身照常跑完并保存，用户刷新后还能接着问
+                if client_gone["value"]:
+                    return
                 packet = f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                self.wfile.write(packet.encode("utf-8"))
-                self.wfile.flush()
+                try:
+                    self.wfile.write(packet.encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    client_gone["value"] = True
 
             try:
                 app.chat_stream(session_id, message, on_sse=emit, stream_tokens=True)
-            except BrokenPipeError:
-                return
             except Exception as error:
-                try:
-                    emit("error", {"kind": "error", "error": f"{type(error).__name__}: {error}"})
-                except BrokenPipeError:
-                    return
+                emit("error", {"kind": "error", "error": f"{type(error).__name__}: {error}"})
             finally:
                 self.close_connection = True
 
@@ -540,13 +668,12 @@ def make_handler(app: WebApp):
 
 
 def run_server(host: str, port: int, offline: bool) -> int:
-    try:
-        app = WebApp(offline)
-    except ValueError as error:
-        print(error)
-        return 1
-    server = ThreadingHTTPServer((host, port), make_handler(app))
-    mode = "离线演示模式" if offline else f"大脑：{app.hub.settings.llm_model}"
+    app = WebApp(offline)
+    server = ThreadingHTTPServer((host, port), make_handler(app, allowed_hosts_for(host)))
+    if app.offline and not offline:
+        mode = "没有找到 API key，先用离线演示模式；在网页左下角“设置”里填写 key 后切换到大模型"
+    else:
+        mode = "离线演示模式" if app.offline else f"大脑：{app.hub.settings.llm_model}"
     print(f"IQAgent 网页版已启动（{mode}）：http://{host}:{port}")
     print("按 Ctrl+C 停止。")
     try:

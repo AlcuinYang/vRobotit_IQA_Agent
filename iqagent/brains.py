@@ -139,7 +139,7 @@ REGION_TAG_PATTERN = re.compile(
     r"\[局部区域:\s*x=([\d.]+)\s*,\s*y=([\d.]+)\s*,\s*(?:width|w)=([\d.]+)\s*,\s*(?:height|h)=([\d.]+)\s*\]",
     re.IGNORECASE,
 )
-FOLLOWUP_WORDS = ["为什么", "原因", "详细", "解读", "怎么看", "情况", "电商", "主图", "社交"]
+FOLLOWUP_WORDS = ["为什么", "原因", "详细", "解读", "怎么看", "情况"]
 COMPARE_WORDS = ["对比", "比较", "哪张", "哪个好", "差别", "差异", "这两张", "前后", "vs", "VS"]
 # 目录里没有、但用户常问的方面（F3）
 UNSUPPORTED_WORDS = ["噪声", "噪点", "模糊", "清晰度", "锐度", "压缩", "伪影", "美学", "构图"]
@@ -469,12 +469,6 @@ def _followup_text(data: Dict[str, Any], cap_ids: List[str], user_text: str) -> 
 
     if overall and overall.get("explanation") and not any(r.get("capability") == "overall.single" for r in targets):
         parts.append(f"\n结合整体质量评估的观察：{overall['explanation']}")
-    if "电商" in user_text or "主图" in user_text:
-        low_names = [r["name"] for r in results if r.get("status") == "ok" and r.get("score") is not None and r["score"] < 60 and r["name"] != "整体质量"]
-        if low_names:
-            parts.append(f"\n对于电商展示场景，建议重点关注得分偏低的 **{'、'.join(low_names)}** 表现。")
-        else:
-            parts.append("\n各项指标均在及格线以上，基础画质可满足常规展示需求。")
     return "基于刚才的评估记录（不重复计分）：\n\n" + "\n".join(parts)
 
 

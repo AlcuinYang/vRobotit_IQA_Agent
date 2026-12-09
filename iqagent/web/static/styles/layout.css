@@ -116,6 +116,10 @@
 }
 .status-dot.offline { background: var(--mid); box-shadow: 0 0 0 3px var(--mid-soft); }
 .status-text { overflow: hidden; text-overflow: ellipsis; }
+button.status-pill { border: none; background: none; cursor: pointer; font: inherit; font-size: 12px; }
+button.status-pill:hover { background: var(--surface-hover); color: var(--text); }
+.sb-foot-actions { display: flex; align-items: center; gap: 2px; }
+.ghost-btn.active { background: var(--surface-active); color: var(--text); }
 
 /* Workspace & Topbar */
 .workspace {

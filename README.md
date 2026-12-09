@@ -2,7 +2,7 @@
 
 IQAgent 是一个承载实验室图像质量评价（IQA）能力的框架。它把实验室过往项目和已发表论文中的模型集中到一个平台上，通过对话调用这些模型，用于对外交流时展示，并最终面向工业场景的评测需求。
 
-当前状态：基础框架已搭好，各项属性能力暂时是 mock，等待实验室成员接入真实模型。
+当前状态：基础框架已搭好。配置了 API key 时，各项属性由多模态 API 基础实现评估；没有 key 或离线时用 mock。实验室模型还在等待成员接入（目前的特色模型卡片是演示用的 mock）。
 
 ## 定位
 
@@ -24,8 +24,8 @@ python3 -m venv .venv
 # 在终端里对话（--offline 不需要 API key，用离线演示大脑）
 .venv/bin/iqagent chat --offline
 
-# 用真正的大模型做大脑
-export DEEPSEEK_API_KEY=你的key
+# 用真正的大模型做大脑：复制 .env.example 为 .env，填入 IQAGENT_LLM_API_KEY 等
+cp .env.example .env
 .venv/bin/iqagent chat
 .venv/bin/iqagent web          # 本地网页版，打开 http://127.0.0.1:8765
 
@@ -41,6 +41,32 @@ export DEEPSEEK_API_KEY=你的key
 
 图片很大或很多时不用上传：在对话里直接写本地路径（或把文件拖进终端），工具会直接读原图。
 
+注意：配置了 API key 时，图片会发送到 `.env` 里配置的接口（大脑和基础实现默认共用一个中转接口）。不希望图片外传时用 `--offline`。
+
+## 桌面客户端
+
+不想装 Python 的同学用客户端：
+
+- macOS：打开 `IQAgent-<版本>-mac-<架构>.dmg`，把 IQAgent 拖进“应用程序”，双击打开。
+- Windows：解压 `IQAgent-<版本>-windows.zip`，双击里面的 `IQAgent.exe`。
+
+- 第一次打开是离线演示模式；在左下角“设置”里填写 API key 后切换到大模型。
+- 设置和数据（评估记录、报告、上传的图片）存在 `~/Library/Application Support/IQAgent`（Windows：`%APPDATA%\IQAgent`），设置页里可以直接打开这个文件夹。
+- 安装包没有签名，第一次打开会被系统拦下。macOS 到“系统设置 → 隐私与安全性”点“仍要打开”；Windows 在提示框里点“更多信息 → 仍要运行”。
+
+打包方法：macOS 运行 `scripts/build_mac.sh`，Windows 在 Windows 电脑上运行 `scripts\build_windows.bat`，说明见 [docs/FRAMEWORK.md](docs/FRAMEWORK.md) §6。
+
+## 任务形式
+
+| 任务 | 怎么用 | 说明 |
+|---|---|---|
+| 单图评价 | 给一张图 | 评整体质量和各项属性 |
+| 局部区域评价 | 给图并说明区域（坐标或网页上框选） | 按原始分辨率裁剪后评估 |
+| 双图对比 | 给两张图，如处理前后 | 给出每项两图的分数、差值和哪张更好 |
+| 批量评估 | 给一个文件夹或多张图 | 先确认范围再执行；作业可中断后续跑，结果汇总成表格 |
+
+每次评估都会保存，网页左侧“评估记录”页可以查看当时的评分卡和报告；命令行用 `iqagent runs` / `iqagent inspect <id>`。
+
 ## 接入能力
 
 实验室成员把自己的模型接进来，只需要三步：`iqagent new` → 填写接入文件 → `iqagent check`。详见 [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md)。
@@ -51,10 +77,10 @@ export DEEPSEEK_API_KEY=你的key
 |---|---|
 | `iqagent/` | 框架代码，说明见 [docs/FRAMEWORK.md](docs/FRAMEWORK.md) |
 | `capabilities/` | 能力目录（实验室维护）：每项能力的定义、口语词表 |
-| `implementations/` | 能力实现（模型作者提供）：目前是 5 个 mock 和接入模板 `_template/` |
+| `implementations/` | 能力实现：`skill_*` 是多模态 API 基础实现，`mock_*` 是离线 mock（`mock_lab_*` 为演示用的特色模型卡片），`_template/` 是接入模板 |
 | `examples/images/` | 示例图片 |
 | `tests/` | 测试 |
-| `data/` | 运行时数据：评估记录、导出的报告、上传的图片（不提交） |
+| `data/` | 运行时数据：评估记录、批量作业、会话、缓存、导出的报告、上传的图片（不提交） |
 
 ## 本阶段覆盖的能力
 
@@ -70,7 +96,7 @@ export DEEPSEEK_API_KEY=你的key
 
 | 文件 | 内容 |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | 产品需求文档 v2.5（当前版本） |
+| [docs/PRD.md](docs/PRD.md) | 产品需求文档 v2.7（当前版本） |
 | [docs/FRAMEWORK.md](docs/FRAMEWORK.md) | 基础框架说明：结构、外壳、需求落实情况、目前的限制 |
 | [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md) | 能力接入指南（给模型作者） |
 | [docs/DEMAND-RESEARCH.md](docs/DEMAND-RESEARCH.md) | 画质评估的需求侧调研 |

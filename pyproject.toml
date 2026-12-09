@@ -19,6 +19,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+desktop = ["pywebview>=5"]                                # 桌面客户端的独立窗口
+build = ["pyinstaller>=6", "pywebview>=5"]                # 打包客户端（scripts/build_mac.sh）
 
 [project.scripts]
 iqagent = "iqagent.cli:main"
