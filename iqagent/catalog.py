@@ -27,7 +27,7 @@ class Capability:
     id: str                      # 例如 exposure.single
     name: str                    # 例如 曝光
     object: str                  # 评价对象，例如 exposure
-    task: str                    # 任务形式，例如 single
+    task: str                    # 任务形式，例如 single / pair / region
     version: str                 # 定义的版本
     description: str = ""
     include_in_general: bool = True          # 用户笼统地问“画质怎么样”时是否评这一项（F1）
@@ -36,6 +36,7 @@ class Capability:
     has_explanation: bool = False            # 是否输出文字解释
     procedure_version: str = "1.0.0"         # 评价规程的版本（F17）
     procedure: str = ""                      # 评价规程的文字说明
+    notable_diff: int = 5                    # 双图对比时换算后分差至少多少才算有明显差异（PRD §3.5 / §6）
     order: int = 100                         # 展示顺序，小的在前
 
     @property
@@ -66,6 +67,7 @@ def _load_capability(path: Path) -> Capability:
         has_explanation=bool(outputs.get("explanation", False)),
         procedure_version=str(procedure.get("version", "1.0.0")),
         procedure=procedure.get("description", ""),
+        notable_diff=int(procedure.get("notable_diff", data.get("notable_diff", 5))),
         order=int(data.get("order", 100)),
     )
 
@@ -95,16 +97,37 @@ class Catalog:
     def get(self, capability_id: str) -> Optional[Capability]:
         return self.capabilities.get(capability_id)
 
+    def get_by_object_task(self, obj: str, task: str) -> Optional[Capability]:
+        """按评价对象和任务形式精确查找能力（如 object='exposure', task='pair'）。"""
+        direct = self.capabilities.get(f"{obj}.{task}")
+        if direct is not None:
+            return direct
+        for cap in self.capabilities.values():
+            if cap.object == obj and cap.task == task:
+                return cap
+        return None
+
     def general_set(self, task: str = "single") -> List[Capability]:
         """笼统评估时要评的能力（F1）。"""
-        return [c for c in self.capabilities.values() if c.task == task and c.include_in_general]
+        matched = [c for c in self.capabilities.values() if c.task == task and c.include_in_general]
+        if matched or task == "single":
+            return matched
+        # 当请求 pair / region 的默认集合、但目录尚未单独定义对应任务 YAML 时，以 single 的评价对象集合为基准组合
+        return [c for c in self.capabilities.values() if c.task == "single" and c.include_in_general]
 
-    def find(self, text: str) -> Optional[Capability]:
-        """按 id、中文名或别名查找能力。找不到返回 None。"""
+    def find(self, text: str, preferred_task: str = "single") -> Optional[Capability]:
+        """按 id、评价对象、中文名或别名查找能力。优先匹配 preferred_task，找不到时回退到同对象的 single 能力。"""
         text = text.strip()
         if text in self.capabilities:
             return self.capabilities[text]
+
+        # 优先匹配目标任务形式
         for cap in self.capabilities.values():
-            if text == cap.name or text in cap.aliases:
+            if cap.task == preferred_task and (text == cap.object or text == cap.name or text in cap.aliases):
+                return cap
+
+        # 回退匹配任意任务形式（通常为 single，用于组合得到 pair / region）
+        for cap in self.capabilities.values():
+            if text == cap.object or text == cap.name or text in cap.aliases:
                 return cap
         return None

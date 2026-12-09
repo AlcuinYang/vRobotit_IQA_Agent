@@ -1,0 +1,22 @@
+id: vlm-exposure
+capability: exposure.single
+kind: api_skill
+name: 多模态基础评估：曝光
+description: 结合原图亮度直方图/截断率与场景语义，评估曝光质量及偏暗/偏亮倾向
+version: 1.0.0
+mock: false
+author: IQAgent
+source: 多模态 API 基础实现（同图合并推理）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score
+  score_range: [0, 100]
+  higher_is_better: true
+  direction: direction
+
+applicability:
+  min_side: 32

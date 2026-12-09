@@ -1,0 +1,22 @@
+id: vlm-overall
+capability: overall.single
+kind: api_skill
+name: 多模态基础评估：整体质量
+description: 结合原图像素统计与多模态视觉模型，评估图像整体感知质量并生成观察说明
+version: 1.0.0
+mock: false
+author: IQAgent
+source: 多模态 API 基础实现（同图合并推理）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score
+  score_range: [0, 100]
+  higher_is_better: true
+  explanation: explanation
+
+applicability:
+  min_side: 32

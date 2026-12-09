@@ -1,12 +1,6 @@
 """导出报告（F11）：分数表 + 大脑写的报告正文。格式由用户选：PDF、Word、HTML、Markdown。
 
-四种格式内容相同：标题、图片信息、缩略图、分数表、报告正文、说明。
-先用 _report_data() 把内容整理好，再由各格式的函数排版。
-
-- HTML：单个文件，缩略图嵌在里面，浏览器打开即可，也能打印
-- PDF：用 reportlab 生成，中文字体优先嵌入系统自带的黑体
-- Word：用 python-docx 生成 .docx
-- Markdown：纯文本，不含图片
+同时兼容单图评价（single）、局部区域评价（region，自动标注选区框）和双图对比（pair，双图并列预览 + 对比表）。
 """
 
 import base64
@@ -17,18 +11,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .hub import OK, Assessment
 
 FORMATS = {"pdf": "PDF", "docx": "Word", "html": "HTML", "md": "Markdown"}
 FORMAT_ALIASES = {"word": "docx", "doc": "docx", "markdown": "md", "htm": "html"}
 
-STATUS_TEXT = {"failed": "本次未取得结果", "not_applicable": "不适用", "no_implementation": "暂无实现",
-               "not_mounted": "未挂载"}
+STATUS_TEXT = {
+    "failed": "本次未取得结果",
+    "not_applicable": "不适用",
+    "no_implementation": "暂无实现",
+    "not_mounted": "未挂载",
+}
 
 TITLE = "图像质量评估报告"
-ACCENT = "#4f6584"     # 分数条的颜色
+PAIR_TITLE = "双图画质对比评估报告"
+REGION_TITLE = "局部画质评估报告"
+ACCENT = "#4f6584"
 MUTED = "#7a7770"
 
 
@@ -59,22 +59,67 @@ def export_report(assessment: Assessment, report_text: str, reports_dir: Path, f
 # ---------------------------------------------------------------- 整理内容
 
 def _report_data(assessment: Assessment, report_text: str) -> Dict[str, Any]:
+    is_pair = assessment.task == "pair" and assessment.second_image is not None
+    is_region = assessment.task == "region" and assessment.region is not None
+
+    title = PAIR_TITLE if is_pair else (REGION_TITLE if is_region else TITLE)
     rows = []
     for r in assessment.results:
-        if r.status == OK:
-            rows.append({"name": r.name, "score": r.score, "detail": r.direction or ""})
+        if is_pair:
+            if r.status == OK:
+                sa = f"{r.score_a}" + (f"（{r.direction_a}）" if r.direction_a else "")
+                sb = f"{r.score_b}" + (f"（{r.direction_b}）" if r.direction_b else "")
+                delta = r.delta or 0
+                if r.winner == "b":
+                    verdict = f"图 B 占优 ({delta:+d})"
+                elif r.winner == "a":
+                    verdict = f"图 A 占优 ({delta:+d})"
+                else:
+                    verdict = f"表现接近 ({delta:+d})"
+                rows.append({"name": r.name, "col_a": sa, "col_b": sb, "detail": verdict, "score": None})
+            else:
+                rows.append({
+                    "name": r.name,
+                    "col_a": "—",
+                    "col_b": "—",
+                    "detail": STATUS_TEXT.get(r.status, r.status),
+                    "score": None,
+                })
         else:
-            rows.append({"name": r.name, "score": None, "detail": STATUS_TEXT.get(r.status, r.status)})
+            if r.status == OK:
+                rows.append({"name": r.name, "score": r.score, "detail": r.direction or ""})
+            else:
+                rows.append({"name": r.name, "score": None, "detail": STATUS_TEXT.get(r.status, r.status)})
+
+    if is_pair and assessment.second_image:
+        second_path = assessment.second_image["image_path"]
+        second_name = Path(second_path).name
+        second_size = f"{assessment.second_image['width']}×{assessment.second_image['height']}"
+        thumbnail = _pair_thumbnail_jpeg(assessment.image_path, second_path)
+    else:
+        second_path = None
+        second_name = None
+        second_size = None
+        thumbnail = _thumbnail_jpeg(assessment.image_path, region=assessment.region if is_region else None)
+
     return {
+        "title": title,
+        "task": assessment.task,
+        "is_pair": is_pair,
+        "is_region": is_region,
+        "region": assessment.region,
         "image_path": assessment.image_path,
         "image_name": Path(assessment.image_path).name,
         "size": f"{assessment.width}×{assessment.height}",
+        "second_path": second_path,
+        "second_name": second_name,
+        "second_size": second_size,
         "created_at": assessment.created_at.replace("T", " "),
         "id": assessment.id,
         "rows": rows,
         "paragraphs": _paragraphs(report_text),
         "note": assessment.public_view().get("note"),
-        "thumbnail": _thumbnail_jpeg(assessment.image_path),
+        "thumbnail": thumbnail,
     }
 
 
@@ -91,32 +136,85 @@ def _paragraphs(text: str) -> List[str]:
     return paragraphs
 
 
-def _thumbnail_jpeg(path: str, size: int = 900) -> Optional[bytes]:
-    """报告里的预览图（缩小后的 JPEG），不影响评估本身。读不了图就不放。"""
+def _thumbnail_jpeg(path: str, size: int = 900, region: Optional[Dict[str, int]] = None) -> Optional[bytes]:
+    """报告里的预览图（缩小后的 JPEG），局部评估时在图上标出 ROI 边框。"""
     try:
         with Image.open(path) as img:
-            img = img.convert("RGB")
-            img.thumbnail((size, size))
+            orig_w, orig_h = img.size
+            rgb = img.convert("RGB")
+            rgb.thumbnail((size, size))
+            if region:
+                scale_x = rgb.width / max(1, orig_w)
+                scale_y = rgb.height / max(1, orig_h)
+                x0 = int(round(region["x"] * scale_x))
+                y0 = int(round(region["y"] * scale_y))
+                x1 = int(round((region["x"] + region["width"]) * scale_x))
+                y1 = int(round((region["y"] + region["height"]) * scale_y))
+                draw = ImageDraw.Draw(rgb)
+                stroke = max(2, round(min(rgb.size) * 0.006))
+                draw.rectangle([x0, y0, x1, y1], outline=(79, 70, 229), width=stroke)
             buffer = io.BytesIO()
-            img.save(buffer, format="JPEG", quality=85)
+            rgb.save(buffer, format="JPEG", quality=85)
+        return buffer.getvalue()
+    except Exception:
+        return None
+
+
+def _pair_thumbnail_jpeg(path_a: str, path_b: str, half_w: int = 440) -> Optional[bytes]:
+    """双图对比报告的左右并排预览图。"""
+    try:
+        with Image.open(path_a) as ia, Image.open(path_b) as ib:
+            ra = ia.convert("RGB")
+            rb = ib.convert("RGB")
+            ra.thumbnail((half_w, half_w))
+            rb.thumbnail((half_w, half_w))
+            gap = 16
+            canvas_h = max(ra.height, rb.height)
+            canvas = Image.new("RGB", (ra.width + rb.width + gap, canvas_h), (244, 243, 240))
+            canvas.paste(ra, (0, (canvas_h - ra.height) // 2))
+            canvas.paste(rb, (ra.width + gap, (canvas_h - rb.height) // 2))
+            buffer = io.BytesIO()
+            canvas.save(buffer, format="JPEG", quality=85)
         return buffer.getvalue()
     except Exception:
         return None
 
 
 def _meta_line(data: Dict[str, Any]) -> str:
-    return f"{data['image_name']} · {data['size']} · {data['created_at']} · 评估编号 {data['id']}"
+    if data["is_pair"]:
+        target = f"图 A: {data['image_name']} ({data['size']}) vs 图 B: {data['second_name']} ({data['second_size']})"
+    elif data["is_region"] and data["region"]:
+        reg = data["region"]
+        target = f"{data['image_name']} · 原图 {data['size']} · 局部 ({reg['x']},{reg['y']} {reg['width']}×{reg['height']})"
+    else:
+        target = f"{data['image_name']} · {data['size']}"
+    return f"{target} · {data['created_at']} · 评估编号 {data['id']}"
 
 
 # ---------------------------------------------------------------- Markdown
 
 def to_markdown(data: Dict[str, Any]) -> str:
-    lines = [f"# {TITLE}", "", f"- 图片：`{data['image_path']}`（{data['size']}）",
-             f"- 评估时间：{data['created_at']}", f"- 评估编号：{data['id']}", "",
-             "| 项目 | 分数（0–100） | 说明 |", "|---|---|---|"]
-    for row in data["rows"]:
-        score = "—" if row["score"] is None else str(row["score"])
-        lines.append(f"| {row['name']} | {score} | {row['detail']} |")
+    lines = [f"# {data['title']}", ""]
+    if data["is_pair"]:
+        lines.append(f"- 图 A：`{data['image_path']}`（{data['size']}）")
+        lines.append(f"- 图 B：`{data['second_path']}`（{data['second_size']}）")
+    else:
+        lines.append(f"- 图片：`{data['image_path']}`（{data['size']}）")
+        if data["is_region"] and data["region"]:
+            reg = data["region"]
+            lines.append(f"- 局部区域：`x={reg['x']}, y={reg['y']}, width={reg['width']}, height={reg['height']}`")
+    lines += [f"- 评估时间：{data['created_at']}", f"- 评估编号：{data['id']}", ""]
+
+    if data["is_pair"]:
+        lines += ["| 项目 | 图 A | 图 B | 对比结论 |", "|---|---|---|---|"]
+        for row in data["rows"]:
+            lines.append(f"| {row['name']} | {row['col_a']} | {row['col_b']} | {row['detail']} |")
+    else:
+        lines += ["| 项目 | 分数（0–100） | 说明 |", "|---|---|---|"]
+        for row in data["rows"]:
+            score = "—" if row["score"] is None else str(row["score"])
+            lines.append(f"| {row['name']} | {score} | {row['detail']} |")
+
     lines += ["", "## 报告", ""] + [p + "\n" for p in data["paragraphs"]]
     if data["note"]:
         lines += [f"> 注：{data['note']}", ""]
@@ -128,14 +226,31 @@ def to_markdown(data: Dict[str, Any]) -> str:
 def to_html(data: Dict[str, Any]) -> str:
     esc = html.escape
     rows = []
-    for row in data["rows"]:
-        if row["score"] is None:
-            bar, score = "", "—"
-        else:
-            bar = f'<div class="bar"><span style="width:{row["score"]}%"></span></div>'
-            score = str(row["score"])
-        rows.append(f'<tr><td class="name">{esc(row["name"])}</td><td class="score">{score}</td>'
-                    f'<td>{bar}</td><td class="detail">{esc(row["detail"])}</td></tr>')
+    if data["is_pair"]:
+        rows.append(
+            '<tr><th style="text-align:left;padding:8px 6px;color:#7a7770">项目</th>'
+            '<th style="text-align:left;padding:8px 6px;color:#7a7770">图 A</th>'
+            '<th style="text-align:left;padding:8px 6px;color:#7a7770">图 B</th>'
+            '<th style="text-align:left;padding:8px 6px;color:#7a7770">对比结论</th></tr>'
+        )
+        for row in data["rows"]:
+            rows.append(
+                f'<tr><td class="name">{esc(row["name"])}</td>'
+                f'<td class="score">{esc(row["col_a"])}</td>'
+                f'<td class="score">{esc(row["col_b"])}</td>'
+                f'<td class="detail">{esc(row["detail"])}</td></tr>'
+            )
+    else:
+        for row in data["rows"]:
+            if row["score"] is None:
+                bar, score = "", "—"
+            else:
+                bar = f'<div class="bar"><span style="width:{row["score"]}%"></span></div>'
+                score = str(row["score"])
+            rows.append(
+                f'<tr><td class="name">{esc(row["name"])}</td><td class="score">{score}</td>'
+                f'<td>{bar}</td><td class="detail">{esc(row["detail"])}</td></tr>'
+            )
     image = ""
     if data["thumbnail"]:
         uri = "data:image/jpeg;base64," + base64.b64encode(data["thumbnail"]).decode()
@@ -143,7 +258,7 @@ def to_html(data: Dict[str, Any]) -> str:
     paragraphs = "".join(f"<p>{esc(p)}</p>" for p in data["paragraphs"])
     note = f'<p class="note">注：{esc(data["note"])}</p>' if data["note"] else ""
     return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>{TITLE}</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>{esc(data["title"])}</title>
 <style>
   body {{ margin: 0; background: #f4f3f0; color: #24231f; line-height: 1.75;
          font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }}
@@ -155,10 +270,10 @@ def to_html(data: Dict[str, Any]) -> str:
   img {{ width: 100%; border-radius: 12px; display: block; }}
   h2 {{ font-size: 15px; color: {MUTED}; font-weight: 500; margin: 32px 0 10px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-  td {{ padding: 10px 6px; border-top: 1px solid rgba(0,0,0,.06); }}
-  tr:first-child td {{ border-top: none; }}
-  .name {{ width: 22%; }} .score {{ width: 10%; font-weight: 600; font-variant-numeric: tabular-nums; }}
-  .detail {{ width: 22%; color: {MUTED}; }}
+  td, th {{ padding: 10px 6px; border-top: 1px solid rgba(0,0,0,.06); }}
+  tr:first-child td, tr:first-child th {{ border-top: none; }}
+  .name {{ width: 22%; }} .score {{ font-weight: 600; font-variant-numeric: tabular-nums; }}
+  .detail {{ color: {MUTED}; }}
   .bar {{ height: 6px; background: rgba(0,0,0,.06); border-radius: 3px; overflow: hidden; }}
   .bar span {{ display: block; height: 100%; background: {ACCENT}; border-radius: 3px; }}
   p {{ margin: 0 0 10px; font-size: 15px; }}
@@ -166,7 +281,7 @@ def to_html(data: Dict[str, Any]) -> str:
   footer {{ margin-top: 36px; font-size: 12px; color: #a9a59c; }}
   @media print {{ body {{ background: none; }} .page {{ box-shadow: none; margin: 0; padding: 0; }} }}
 </style></head><body><div class="page">
-<h1>{TITLE}</h1>
+<h1>{esc(data["title"])}</h1>
 <p class="meta">{esc(_meta_line(data))}</p>
 {image}
 <h2>分数（0–100）</h2>
@@ -184,13 +299,12 @@ def to_html(data: Dict[str, Any]) -> str:
 def to_docx(data: Dict[str, Any], path: Path) -> None:
     from docx import Document
     from docx.oxml.ns import qn
-    from docx.shared import Pt, RGBColor, Cm
+    from docx.shared import Cm, Pt, RGBColor
 
     doc = Document()
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2.2)
 
-    # 中文字体：Word 里中文要单独设置 eastAsia 字体，否则会用默认的西文字体显示
     normal = doc.styles["Normal"]
     normal.font.size = Pt(10.5)
     normal.font.name = "Microsoft YaHei"
@@ -207,16 +321,22 @@ def to_docx(data: Dict[str, Any], path: Path) -> None:
         p.paragraph_format.space_after = Pt(space_after)
         return p
 
-    paragraph(TITLE, size=20, bold=True, space_after=2)
+    paragraph(data["title"], size=20, bold=True, space_after=2)
     paragraph(_meta_line(data), size=9, color=MUTED, space_after=12)
     if data["thumbnail"]:
         doc.add_picture(io.BytesIO(data["thumbnail"]), width=Cm(15))
         doc.paragraphs[-1].paragraph_format.space_after = Pt(14)
 
     paragraph("分数（0–100）", size=11, bold=True, color=MUTED, space_after=4)
-    table = doc.add_table(rows=1, cols=3)
+    if data["is_pair"]:
+        widths = [Cm(3.5), Cm(4.0), Cm(4.0), Cm(4.5)]
+        headers = ["项目", "图 A", "图 B", "对比结论"]
+    else:
+        widths = [Cm(4), Cm(2.5), Cm(9.5)]
+        headers = ["项目", "分数", "说明"]
+
+    table = doc.add_table(rows=1, cols=len(widths))
     table.style = "Light List"
-    widths = [Cm(4), Cm(2.5), Cm(9.5)]
     table.autofit = False
     for column, width in zip(table.columns, widths):
         column.width = width
@@ -231,10 +351,13 @@ def to_docx(data: Dict[str, Any], path: Path) -> None:
             cell.paragraphs[0].paragraph_format.space_before = Pt(3)
             cell.paragraphs[0].paragraph_format.space_after = Pt(3)
 
-    fill(table.rows[0].cells, ["项目", "分数", "说明"], bold=True, color=MUTED)
+    fill(table.rows[0].cells, headers, bold=True, color=MUTED)
     for row in data["rows"]:
-        score = "—" if row["score"] is None else str(row["score"])
-        fill(table.add_row().cells, [row["name"], score, row["detail"]])
+        if data["is_pair"]:
+            fill(table.add_row().cells, [row["name"], row["col_a"], row["col_b"], row["detail"]])
+        else:
+            score = "—" if row["score"] is None else str(row["score"])
+            fill(table.add_row().cells, [row["name"], score, row["detail"]])
 
     paragraph("", space_after=2)
     paragraph("报告", size=11, bold=True, color=MUTED, space_after=4)
@@ -247,7 +370,6 @@ def to_docx(data: Dict[str, Any], path: Path) -> None:
 
 # ---------------------------------------------------------------- PDF
 
-# 依次尝试嵌入这些系统字体（macOS、Windows）；都没有时用 reportlab 自带的中文字体（不嵌入）
 PDF_FONT_CANDIDATES = [
     ("/System/Library/Fonts/STHeiti Light.ttc", 0),
     ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
@@ -301,21 +423,45 @@ def to_pdf(data: Dict[str, Any], path: Path) -> None:
             drawing.add(Rect(0, 0, 70 * mm * score / 100, 4, rx=2, ry=2, fillColor=accent, strokeColor=None))
         return drawing
 
-    story = [Paragraph(TITLE, title), Spacer(1, 2), Paragraph(html.escape(_meta_line(data)), meta), Spacer(1, 10)]
+    story = [Paragraph(html.escape(data["title"]), title), Spacer(1, 2), Paragraph(html.escape(_meta_line(data)), meta), Spacer(1, 10)]
     if data["thumbnail"]:
         with Image.open(io.BytesIO(data["thumbnail"])) as img:
             ratio = img.height / img.width
-        image_width = min(width, 110 * mm / ratio)        # 图片最高约 110mm，避免竖图占满一页
+        image_width = min(width, 110 * mm / ratio)
         story.append(PdfImage(io.BytesIO(data["thumbnail"]), width=image_width, height=image_width * ratio))
 
     story.append(Paragraph("分数（0–100）", heading))
     cell = ParagraphStyle("cell", parent=body, spaceAfter=0)
+    muted_cell = ParagraphStyle("d", parent=cell, textColor=muted)
+
     rows = []
-    for row in data["rows"]:
-        score = "—" if row["score"] is None else str(row["score"])
-        rows.append([Paragraph(html.escape(row["name"]), cell), Paragraph(f"<b>{score}</b>", cell),
-                     bar(row["score"]), Paragraph(html.escape(row["detail"]), ParagraphStyle("d", parent=cell, textColor=muted))])
-    table = Table(rows, colWidths=[30 * mm, 16 * mm, 76 * mm, width - 122 * mm])
+    if data["is_pair"]:
+        rows.append([
+            Paragraph("项目", muted_cell),
+            Paragraph("图 A", muted_cell),
+            Paragraph("图 B", muted_cell),
+            Paragraph("对比结论", muted_cell),
+        ])
+        for row in data["rows"]:
+            rows.append([
+                Paragraph(html.escape(row["name"]), cell),
+                Paragraph(html.escape(row["col_a"]), cell),
+                Paragraph(html.escape(row["col_b"]), cell),
+                Paragraph(html.escape(row["detail"]), muted_cell),
+            ])
+        col_widths = [32 * mm, 44 * mm, 44 * mm, width - 120 * mm]
+    else:
+        for row in data["rows"]:
+            score = "—" if row["score"] is None else str(row["score"])
+            rows.append([
+                Paragraph(html.escape(row["name"]), cell),
+                Paragraph(f"<b>{score}</b>", cell),
+                bar(row["score"]),
+                Paragraph(html.escape(row["detail"]), muted_cell),
+            ])
+        col_widths = [30 * mm, 16 * mm, 76 * mm, width - 122 * mm]
+
+    table = Table(rows, colWidths=col_widths)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LINEBELOW", (0, 0), (-1, -2), 0.4, colors.HexColor("#e6e4df")),
@@ -329,4 +475,4 @@ def to_pdf(data: Dict[str, Any], path: Path) -> None:
         story.append(Paragraph("注：" + html.escape(data["note"]), note))
 
     SimpleDocTemplate(str(path), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-                      topMargin=18 * mm, bottomMargin=18 * mm, title=TITLE).build(story)
+                      topMargin=18 * mm, bottomMargin=18 * mm, title=data["title"]).build(story)

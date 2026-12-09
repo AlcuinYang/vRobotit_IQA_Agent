@@ -27,7 +27,7 @@ iqagent = "iqagent.cli:main"
 include = ["iqagent*"]
 
 [tool.setuptools.package-data]
-iqagent = ["web/*.html"]
+iqagent = ["web/*.html", "web/static/**/*", "web/static/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

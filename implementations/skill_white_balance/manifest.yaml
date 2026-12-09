@@ -1,0 +1,22 @@
+id: vlm-white-balance
+capability: white_balance.single
+kind: api_skill
+name: 多模态基础评估：白平衡
+description: 结合中性灰区域色偏统计与场景光源语义，评估白平衡准确性及偏暖/偏冷倾向
+version: 1.0.0
+mock: false
+author: IQAgent
+source: 多模态 API 基础实现（同图合并推理）
+
+call:
+  type: python
+  function: impl.py:evaluate
+
+output:
+  score: score
+  score_range: [0, 100]
+  higher_is_better: true
+  direction: direction
+
+applicability:
+  min_side: 32

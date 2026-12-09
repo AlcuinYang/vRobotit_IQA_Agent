@@ -1,9 +1,10 @@
-"""内置外壳的对话循环：大脑决定调用哪些工具，这里负责执行工具、把结果交回大脑，直到大脑给出回复。
+"""内置外壳的对话循环：大脑决定调用哪些工具，这里负责执行工具、把结果交回大脑，支持流式输出并自动记录 F16 整合过程。
 
-dsh 等外部框架自带这套循环，用不到本文件；本文件只给内置的命令行和网页使用。
+dsh 等外部框架自带对话循环，用不到本文件；本文件给内置网页和命令行使用。
 """
 
 import json
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from .brains import Brain
@@ -14,36 +15,65 @@ from .tools import TOOLS, call_tool
 # 一轮对话里最多调用几次大脑，防止大脑反复调用工具停不下来
 MAX_STEPS = 8
 
-# 事件回调：界面用它实时显示“正在调用哪个工具”
+# 事件回调：界面用它实时显示“正在调用哪个工具”和逐字流式增量（text_delta）
 EventHandler = Callable[[str, Dict[str, Any]], None]
 
 
 class Agent:
-    def __init__(self, hub: Hub, brain: Brain, on_event: Optional[EventHandler] = None):
+    def __init__(
+        self,
+        hub: Hub,
+        brain: Brain,
+        on_event: Optional[EventHandler] = None,
+        messages: Optional[List[Dict[str, Any]]] = None,
+    ):
         self.hub = hub
         self.brain = brain
         self.on_event = on_event or (lambda kind, data: None)
-        self.messages: List[Dict[str, Any]] = [
-            {"role": "system", "content": build_instructions(hub.catalog)},
-        ]
+        system_msg = {"role": "system", "content": build_instructions(hub.catalog)}
+        if messages:
+            # 从持久化会话恢复时刷新最新的 system prompt（确保新增能力自动生效）
+            restored = [m for m in messages if m.get("role") != "system"]
+            self.messages: List[Dict[str, Any]] = [system_msg] + restored
+        else:
+            self.messages = [system_msg]
         self.tool_schemas = [tool.openai_schema() for tool in TOOLS]
 
     def ask(self, user_text: str) -> str:
-        """处理用户的一句话，返回大脑的最终回复。会话历史保存在 self.messages 里。"""
+        """同步处理用户的一句话，返回大脑的最终回复。"""
+        return self.ask_stream(user_text, stream_tokens=False)
+
+    def ask_stream(self, user_text: str, *, stream_tokens: bool = True) -> str:
+        """处理用户的一句话（支持通过 on_event('text_delta', {'delta': ...}) 流式推送 token），
+        并在生成评估报告后自动把大脑合成结果写回 data/runs/<assessment_id>.json（F16）。
+        """
+        started = time.monotonic()
         self.messages.append({"role": "user", "content": user_text})
+        touched_assessment_ids: List[str] = []
+
+        def handle_delta(chunk: str) -> None:
+            self.on_event("text_delta", {"delta": chunk})
 
         for _ in range(MAX_STEPS):
-            reply = self.brain.complete(self.messages, self.tool_schemas)
+            if stream_tokens:
+                reply = self.brain.complete_stream(self.messages, self.tool_schemas, on_text_delta=handle_delta)
+            else:
+                reply = self.brain.complete(self.messages, self.tool_schemas)
             self.messages.append(reply)
             tool_calls = reply.get("tool_calls") or []
             if not tool_calls:
-                return reply.get("content") or ""
+                final_text = reply.get("content") or ""
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                self._record_f16_syntheses(touched_assessment_ids, user_text, final_text, elapsed_ms)
+                return final_text
             for call in tool_calls:
-                self._run_tool_call(call)
+                aid = self._run_tool_call(call)
+                if aid and aid not in touched_assessment_ids:
+                    touched_assessment_ids.append(aid)
 
         return "这一轮调用工具的次数过多，已停止。请换个说法再试一次。"
 
-    def _run_tool_call(self, call: Dict[str, Any]) -> None:
+    def _run_tool_call(self, call: Dict[str, Any]) -> Optional[str]:
         name = call["function"]["name"]
         try:
             args = json.loads(call["function"].get("arguments") or "{}")
@@ -51,8 +81,11 @@ class Agent:
             args = {}
         self.on_event("tool_call", {"name": name, "arguments": args})
 
+        assessment_id: Optional[str] = None
         try:
             output = call_tool(self.hub, name, args)
+            if isinstance(output, dict) and isinstance(output.get("assessment_id"), str):
+                assessment_id = output["assessment_id"]
             content = json.dumps(output, ensure_ascii=False)
             self.on_event("tool_result", {"name": name, "ok": True, "output": output})
         except Exception as error:
@@ -60,3 +93,27 @@ class Agent:
             self.on_event("tool_result", {"name": name, "ok": False, "error": str(error)})
 
         self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+        return assessment_id
+
+    def _record_f16_syntheses(
+        self,
+        assessment_ids: List[str],
+        user_prompt: str,
+        report_text: str,
+        elapsed_ms: int,
+    ) -> None:
+        if not assessment_ids or not report_text.strip():
+            return
+        brain_model = getattr(self.brain, "model_name", None) or getattr(self.brain, "model", "unknown")
+        for aid in assessment_ids:
+            try:
+                self.hub.record_synthesis(
+                    aid,
+                    report_text=report_text,
+                    user_prompt=user_prompt,
+                    brain_model=str(brain_model),
+                    source="agent",
+                    elapsed_ms=elapsed_ms,
+                )
+            except Exception:
+                continue

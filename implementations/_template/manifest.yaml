@@ -8,37 +8,49 @@
 id: my-model                    # 实现的唯一名字，只用小写字母、数字和 -
 capability: exposure.single     # 对应能力目录里的哪项能力（iqagent list 可查看）
 kind: lab_model                 # lab_model 实验室模型 / algorithm 传统算法 / api_skill 闭源 API + skill
+name: 我的评估模型               # 模型显示名称（展示在网页“特色模型”卡片上）
+description: 一句话说明模型的评估原理或特点   # 模型简介（展示在网页“特色模型”卡片上）
 version: 0.1.0                  # 你的模型版本，更新模型时升版本
 author: 你的名字
-source: 论文或项目名称           # 出处
+source: 论文或项目名称           # 出处（展示在特色模型卡片上）
 
-# ---------- 怎么调用 ----------
-# 方式一：python —— 在 impl.py 里写 evaluate(image_path) -> dict
+# ---------- 怎么调用（推荐方式一：远程服务器 HTTP API） ----------
+# 推荐把深度学习模型部署在实验室 GPU 服务器上，通过 HTTP 调用（免去本地环境与显存冲突）。
+# 服务端最小示例见 examples/http_model_server_example.py。
+#
+# call:
+#   type: http
+#   url: ${MY_MODEL_URL:-http://127.0.0.1:9000/predict}
+#   file_field: image           # 单图上传字段名，原文件直接上传，不缩放不重压缩
+#   file_field_b: image_b       # 仅原生双图对比（*.pair）使用：第二张图的字段名
+#   params: {}                  # 额外的表单参数（可选）
+#   headers:                    # 请求头（可选，支持 ${ENV_VAR} 读取环境变量避免泄漏密钥）
+#     Authorization: "Bearer ${MY_MODEL_TOKEN:-}"
+#   timeout: 60                 # 超时秒数
+
+# 方式二：python —— 轻量级无冲突代码，直接在 impl.py 里写 evaluate(image_path) -> dict
 call:
   type: python
   function: impl.py:evaluate
 
-# 方式二：http —— 模型已经部署成接口，不用写代码，删掉上面的 call 段，改用下面这段
-# call:
-#   type: http
-#   url: http://模型服务地址/predict
-#   file_field: image           # 图片在表单里的字段名，按原文件上传，不缩放不重新压缩
-#   params: {}                  # 额外的表单参数（可选）
-#   headers: {}                 # 请求头（可选）
-#   timeout: 60                 # 超时秒数
-
 # ---------- 输出怎么读 ----------
 output:
   score: score                  # 原始输出里分数的字段名，嵌套用 a.b 写法
-  score_range: [0, 1]           # 原始分数的最小值和最大值
-  higher_is_better: true        # 分数越高越好就写 true
+  score_range: [0, 1]           # 原始分数的最小值和最大值（框架线性换算到 0–100）
+  higher_is_better: true        # 分数越高越好写 true，越低越好写 false
+  notable_diff: 5               # 双图对比时换算后分差多少以上算有明显差异（可选，默认 5）
   # direction: direction        # 能力需要偏向时填写（如曝光的 dark / normal / bright）
   # direction_map:              # 你的模型输出的偏向取值和能力定义不一样时，在这里对应
   #   暗: dark
-  # explanation: explanation    # 模型有文字解释时填写
+  # explanation: explanation    # 模型输出文字解释时填写
+  # --- 若实现的是原生双图对比能力（如 exposure.pair），可配置：---
+  # winner: winner              # 输出 "a" / "b" / "tie"
+  # score_a: score_a
+  # score_b: score_b
 
 # ---------- 适用条件（可选） ----------
 applicability:
-  min_side: 32                  # 图片短边至少多少像素
+  min_side: 32                  # 图片（或局部裁剪区域）短边至少多少像素
+  supports_region: true         # 是否允许对局部裁剪图打分（依赖全图构图的模型请填 false）
   # max_side: 8000              # 图片长边最多多少像素
   # formats: [jpeg, png]        # 支持的格式

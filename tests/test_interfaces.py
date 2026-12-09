@@ -141,3 +141,63 @@ def test_llm_brain_with_fake_endpoint(hub, images):
     assert requests[0]["messages"][0]["role"] == "system"           # 带着工作说明
     assert {t["function"]["name"] for t in requests[0]["tools"]} >= {"assess_image", "export_report"}
     assert requests[1]["messages"][-1]["role"] == "tool"            # 工具结果交回给大脑
+
+
+def test_vlm_api_skill_single_call_and_priority(settings, images, monkeypatch):
+    """配置 VLM key 后，5 项基础属性自动走 api_skill，且同图只发起 1 次多模态请求。"""
+    from iqagent import vlm_skill
+
+    vlm_skill._VLM_CACHE.clear()
+    received = []
+
+    class FakeVLM(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append(body)
+            payload = {
+                "overall": {"score": 44, "explanation": "画面整体偏暗，暗部层次偏平。"},
+                "exposure": {"score": 38, "direction": "dark"},
+                "contrast": {"score": 46},
+                "white_balance": {"score": 82, "direction": "neutral"},
+                "color": {"score": 55},
+            }
+            data = {
+                "id": "v1", "object": "chat.completion", "created": 0, "model": "fake-vlm",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(payload, ensure_ascii=False)}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 300, "completion_tokens": 80, "total_tokens": 380},
+            }
+            out = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    server = HTTPServer(("127.0.0.1", 0), FakeVLM)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setenv("IQAGENT_VLM_API_KEY", "fake-key")
+        monkeypatch.setenv("IQAGENT_VLM_BASE_URL", base_url)
+        monkeypatch.setenv("IQAGENT_VLM_MODEL", "fake-vlm")
+        settings.vlm_api_key = "fake-key"
+        settings.vlm_base_url = base_url
+        settings.vlm_model = "fake-vlm"
+
+        result = Hub(settings).assess(str(images["dark"]))
+    finally:
+        server.shutdown()
+        vlm_skill._VLM_CACHE.clear()
+
+    assert len(received) == 1                                       # 5 项属性合并为 1 次 VLM 调用
+    user_parts = received[0]["messages"][1]["content"]
+    assert any(p.get("type") == "image_url" for p in user_parts)    # 传了原图预览
+    assert "shadow_clip_pct" in user_parts[0]["text"]               # 附带原图像素统计
+    by_cap = {r.capability: r for r in result.results}
+    assert all(r.implementation.startswith("vlm-") and not r.mock for r in result.results)
+    assert by_cap["exposure.single"].score == 38 and by_cap["exposure.single"].direction == "偏暗"
+    assert by_cap["white_balance.single"].score == 82 and by_cap["white_balance.single"].direction == "无明显偏色"
+    assert "偏暗" in by_cap["overall.single"].explanation
