@@ -18,6 +18,9 @@
     IQAGENT_VLM_API_KEY         基础视觉评估(api_skill)的 API key（默认沿用 IQAGENT_LLM_API_KEY）
     IQAGENT_VLM_BASE_URL        基础视觉评估接口地址（默认沿用 IQAGENT_LLM_BASE_URL）
     IQAGENT_VLM_MODEL           基础视觉评估模型名（默认沿用 IQAGENT_LLM_MODEL）
+
+    IQAGENT_SEGMENT_URL         远程语义分割服务地址（如 http://10.112.242.164:9100/segment）
+    IQAGENT_SEGMENT_TOKEN       远程语义分割服务可选 Bearer Token
 """
 
 import os
@@ -119,6 +122,8 @@ class Settings:
     vlm_api_key: str = ""
     vlm_base_url: str = ""
     vlm_model: str = ""
+    segment_url: str = ""
+    segment_token: str = ""
     max_workers: int = 5
 
     @property
@@ -169,5 +174,7 @@ def load_settings() -> Settings:
         vlm_api_key=os.environ.get("IQAGENT_VLM_API_KEY") or llm_api_key,
         vlm_base_url=os.environ.get("IQAGENT_VLM_BASE_URL") or llm_base_url,
         vlm_model=os.environ.get("IQAGENT_VLM_MODEL") or llm_model,
+        segment_url=os.environ.get("IQAGENT_SEGMENT_URL", "").strip(),
+        segment_token=os.environ.get("IQAGENT_SEGMENT_TOKEN", "").strip(),
         max_workers=_int_from_env("IQAGENT_MAX_WORKERS", 5),
     )

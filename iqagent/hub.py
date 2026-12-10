@@ -534,6 +534,7 @@ class Hub:
                 "label": reg.label,
                 "issue": reg.issue,
                 "source": reg.source,
+                "has_mask": reg.mask_png_bytes is not None,
                 "bbox": reg.bbox,
                 "area_pct": reg.area_pct,
                 "stats": reg.stats,

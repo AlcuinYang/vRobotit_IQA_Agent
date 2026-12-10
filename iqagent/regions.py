@@ -1,39 +1,199 @@
-"""主动式区域级画质分析引擎：统一支持路线 A（物理信号连通域检测）与路线 B（语义目标定位）。
+"""主动式区域级画质分析引擎：统一支持路线 A（物理信号连通域检测）与路线 B（像素级语义分割 / VLM 定位）。
 
 设计原则：
 - 将「区域提议（Proposal）」与「区域评估（Scoring）」彻底解耦；
 - 路线 A（signal）：纯 Pillow + 标准库在亮度通道做网格连通域聚合，零额外重依赖，毫秒级定位过曝/欠曝区；
-  若配置了在线 VLM Key，可对画好编号框的预览图做一次轻量语义命名（如“左上角天空云层”）。
-- 路线 B（semantic）：复用现有多模态 API（vlm_skill）做目标框 Grounding，定位用户点名的语义区域（如“天空”“人脸”）。
-- 统一生成带半透明热力着色与编号框的叠加预览图（overlay），便于前端卡片与报告直观展示。
+  若配置了在线 VLM Key，可对画好编号框的预览图做一次轻量语义命名。
+- 路线 B（semantic）：
+  - 优先调用远程像素级语义分割服务（IQAGENT_SEGMENT_URL，如 GroundingDINO + SAM 2.1 Large），
+    获取精确像素级二值 Mask，按真实物体轮廓渲染半透明高亮，并仅在前景 Mask 像素内计算客观亮度/截断/色偏统计；
+  - 未配置分割服务（或服务不可达）时平滑回退到 VLM 矩形框 Grounding；
+  - 内置重叠框 IoU 去重，避免近义词（如“河”和“河水”）产生重复区域。
 """
 
+import base64
 import collections
 import io
 import json
-import re
-from dataclasses import asdict, dataclass, field
+import mimetypes
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageDraw
+import httpx
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .config import Settings
 from .vlm_skill import _extract_json, encode_preview_jpeg
 
+# 常见摄影与自然场景中文目标 -> GroundingDINO 英文提示词映射表
+_ZH_TO_EN_TARGETS: Dict[str, str] = {
+    "河": "river, water",
+    "河流": "river, water",
+    "河水": "river, water",
+    "河道": "river, water",
+    "湖": "lake, water",
+    "湖泊": "lake, water",
+    "湖面": "lake, water",
+    "水面": "water",
+    "海": "sea, ocean, water",
+    "海面": "sea, ocean, water",
+    "天空": "sky",
+    "天": "sky",
+    "云": "cloud",
+    "云层": "cloud",
+    "山": "mountain",
+    "远山": "mountain",
+    "山峰": "mountain",
+    "树": "tree",
+    "树木": "tree",
+    "森林": "forest, trees",
+    "树林": "forest, trees",
+    "草": "grass",
+    "草地": "grass",
+    "草坡": "grass",
+    "人": "person",
+    "人物": "person",
+    "人像": "person, face",
+    "人脸": "face",
+    "脸": "face",
+    "脸部": "face",
+    "皮肤": "skin, face",
+    "建筑": "building",
+    "建筑物": "building",
+    "房子": "house, building",
+    "楼房": "building",
+    "道路": "road",
+    "路面": "road",
+    "桥": "bridge",
+    "花": "flower",
+    "植物": "plant",
+    "阴影": "shadow",
+    "暗部": "dark shadow area",
+    "高光": "bright highlight area",
+    "前景": "foreground",
+    "背景": "background",
+    "主体": "main subject",
+    "车辆": "car, vehicle",
+    "汽车": "car",
+    "灯光": "light, lamp",
+    "灯": "light, lamp",
+    "食物": "food",
+    "商品": "product, object",
+}
+
 
 @dataclass
 class ProposedRegion:
-    id: str                         # R1, R2, ...
-    label: str                      # 语义或方位标签，如“左上角天空高光区”
-    issue: str                      # "overexposed" | "underexposed" | "semantic"
-    bbox: Dict[str, int]            # 原图 100% 像素坐标 {x, y, width, height}
-    area_pct: float                 # 占全图面积百分比
-    source: str                     # "signal" | "semantic"
+    id: str                                   # R1, R2, ...
+    label: str                                # 语义或方位标签，如“河”“左上角天空高光区”
+    issue: str                                # "overexposed" | "underexposed" | "semantic"
+    bbox: Dict[str, int]                      # 原图 100% 像素坐标 {x, y, width, height}
+    area_pct: float                           # 占全图面积百分比（有 Mask 时为真实前景像素占比）
+    source: str                               # "signal" | "sam2_segment" | "vlm_bbox"
     stats: Dict[str, Any] = field(default_factory=dict)
+    score: Optional[float] = None             # 检测/分割置信度（可选）
+    mask_png_bytes: Optional[bytes] = None    # 仅在内存中使用，不序列化到 JSON
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d: Dict[str, Any] = {
+            "id": self.id,
+            "label": self.label,
+            "issue": self.issue,
+            "bbox": self.bbox,
+            "area_pct": self.area_pct,
+            "source": self.source,
+            "stats": self.stats,
+            "has_mask": self.mask_png_bytes is not None,
+        }
+        if self.score is not None:
+            d["confidence"] = round(float(self.score), 3)
+        return d
+
+
+def _translate_target_to_query(label: str) -> str:
+    clean = label.strip()
+    if clean in _ZH_TO_EN_TARGETS:
+        return _ZH_TO_EN_TARGETS[clean]
+    for zh, en in _ZH_TO_EN_TARGETS.items():
+        if zh in clean:
+            return en
+    return clean
+
+
+def _bbox_iou(a: Dict[str, int], b: Dict[str, int]) -> float:
+    ax0, ay0, ax1, ay1 = a["x"], a["y"], a["x"] + a["width"], a["y"] + a["height"]
+    bx0, by0, bx1, by1 = b["x"], b["y"], b["x"] + b["width"], b["y"] + b["height"]
+    ix0, iy0 = max(ax0, bx0), max(ay0, by0)
+    ix1, iy1 = min(ax1, bx1), min(ay1, by1)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    inter = (ix1 - ix0) * (iy1 - iy0)
+    union = (ax1 - ax0) * (ay1 - ay0) + (bx1 - bx0) * (by1 - by0) - inter
+    return inter / max(1, union)
+
+
+def _dedup_regions(regions: List[ProposedRegion], iou_threshold: float = 0.72) -> List[ProposedRegion]:
+    """对高度重叠的近义词区域（如“河”与“河水”）去重，保留置信度或面积更优的一项。"""
+    ordered = sorted(
+        regions,
+        key=lambda r: (1 if r.mask_png_bytes is not None else 0, r.score or 0.0, r.area_pct),
+        reverse=True,
+    )
+    kept: List[ProposedRegion] = []
+    for cand in ordered:
+        if any(_bbox_iou(cand.bbox, existing.bbox) >= iou_threshold for existing in kept):
+            continue
+        kept.append(cand)
+    for idx, reg in enumerate(kept, 1):
+        reg.id = f"R{idx}"
+    return kept
+
+
+def _extract_masked_stats(image_path: Path, mask_png_bytes: bytes) -> Dict[str, Any]:
+    """严格仅在 Mask 前景像素（value >= 128）上计算亮度、截断率与色温统计，彻底剔除背景干扰。"""
+    try:
+        with Image.open(image_path) as img, Image.open(io.BytesIO(mask_png_bytes)) as m_img:
+            rgb = img.convert("RGB")
+            mask = m_img.convert("L")
+            if mask.size != rgb.size:
+                mask = mask.resize(rgb.size, Image.Resampling.NEAREST)
+            # 适当降采样以在 4K 大图上保持毫秒级速度
+            max_s = 384
+            if max(rgb.size) > max_s:
+                scale = max_s / max(rgb.size)
+                ns = (max(1, int(round(rgb.width * scale))), max(1, int(round(rgb.height * scale))))
+                rgb = rgb.resize(ns, Image.Resampling.BILINEAR)
+                mask = mask.resize(ns, Image.Resampling.NEAREST)
+
+            gray = rgb.convert("L")
+            g_data = list(gray.getdata())
+            r_data = list(rgb.getdata())
+            m_data = list(mask.getdata())
+
+            fg_luma = [g for g, m in zip(g_data, m_data) if m >= 128]
+            if not fg_luma:
+                return {}
+            n = len(fg_luma)
+            mean_l = sum(fg_luma) / (n * 255.0)
+            shadow_pct = sum(1 for v in fg_luma if v <= 12) / n * 100.0
+            highlight_pct = sum(1 for v in fg_luma if v >= 245) / n * 100.0
+            var = sum((v / 255.0 - mean_l) ** 2 for v in fg_luma) / n
+            rms_c = var ** 0.5
+
+            fg_rb = [(p[0] - p[2]) / 255.0 for p, m in zip(r_data, m_data) if m >= 128]
+            warmth = sum(fg_rb) / max(1, len(fg_rb))
+
+            return {
+                "masked_pixel_stats": True,
+                "mean_luma": round(mean_l, 3),
+                "shadow_clip_pct": round(shadow_pct, 2),
+                "highlight_clip_pct": round(highlight_pct, 2),
+                "rms_contrast": round(rms_c, 3),
+                "mean_r_minus_b": round(warmth, 4),
+            }
+    except Exception:
+        return {}
 
 
 def _position_name(cx_norm: float, cy_norm: float) -> str:
@@ -93,7 +253,6 @@ def propose_signal_regions(
     with Image.open(image_path) as img:
         orig_w, orig_h = img.size
         gray = img.convert("L")
-        # 降采样到固定网格做快速连通域检测，再精确映射回 100% 原图坐标
         grid_max = 128
         scale = min(1.0, grid_max / max(orig_w, orig_h))
         gw = max(16, int(round(orig_w * scale)))
@@ -113,7 +272,6 @@ def propose_signal_regions(
             area_pct = round(count / total_grid * 100.0, 2)
             if area_pct < min_area_pct:
                 continue
-            # 映射回原图 100% 像素坐标，并适当外扩 4% 上下文边距以便 IQA 模型观察边界过渡
             px0 = int(round(min_x / gw * orig_w))
             py0 = int(round(min_y / gh * orig_h))
             px1 = int(round((max_x + 1) / gw * orig_w))
@@ -130,7 +288,6 @@ def propose_signal_regions(
 
             cx_norm = ((x0 + x1) / 2.0) / max(1, orig_w)
             cy_norm = ((y0 + y1) / 2.0) / max(1, orig_h)
-            # 计算该 bbox 内网格像素的平均亮度
             sub_vals = [
                 pixels[yy * gw + xx]
                 for yy in range(min_y, max_y + 1)
@@ -151,7 +308,6 @@ def propose_signal_regions(
     over_list = extract_candidates(over_mask, "overexposed", "过曝高光区")
     under_list = extract_candidates(under_mask, "underexposed", "欠曝暗部区")
 
-    # 均衡挑选：优先各取最明显的过曝与欠曝区，直到达到 max_regions
     half = max(1, max_regions // 2)
     chosen: List[ProposedRegion] = over_list[:half] + under_list[:half]
     rem = max_regions - len(chosen)
@@ -164,6 +320,80 @@ def propose_signal_regions(
     return chosen
 
 
+def propose_segment_regions(
+    image_path: Path,
+    targets: List[str],
+    settings: Settings,
+    *,
+    min_side: int = 32,
+    timeout: float = 60.0,
+) -> List[ProposedRegion]:
+    """路线 B 优先实现：调用远程 GroundingDINO + SAM 2.1 HTTP 服务，获取像素级语义分割 Mask。"""
+    base = (settings.segment_url or "").strip().rstrip("/")
+    if not base:
+        raise ValueError("未配置 IQAGENT_SEGMENT_URL")
+    url = base if base.endswith("/segment") else f"{base}/segment"
+
+    payload_targets = [
+        {"label": t, "query": _translate_target_to_query(t)}
+        for t in targets
+        if t.strip()
+    ]
+    headers: Dict[str, str] = {}
+    if settings.segment_token:
+        headers["Authorization"] = f"Bearer {settings.segment_token}"
+
+    mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
+    with image_path.open("rb") as f:
+        resp = httpx.post(
+            url,
+            files={"image": (image_path.name, f, mime)},
+            data={"targets": json.dumps(payload_targets, ensure_ascii=False)},
+            headers=headers,
+            timeout=timeout,
+        )
+    resp.raise_for_status()
+    data = resp.json()
+
+    items = data.get("regions") if isinstance(data, dict) else []
+    if not isinstance(items, list):
+        return []
+
+    proposed: List[ProposedRegion] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        bbox = item.get("bbox")
+        if not isinstance(bbox, dict):
+            continue
+        bw = int(bbox.get("width", 0))
+        bh = int(bbox.get("height", 0))
+        if min(bw, bh) < min_side:
+            continue
+
+        mask_b64 = item.get("mask_png_base64")
+        mask_bytes = base64.b64decode(mask_b64) if isinstance(mask_b64, str) and mask_b64 else None
+        stats = _extract_masked_stats(image_path, mask_bytes) if mask_bytes else {}
+
+        proposed.append(ProposedRegion(
+            id=f"R{len(proposed) + 1}",
+            label=str(item.get("label") or f"目标区域 {len(proposed) + 1}").strip(),
+            issue="semantic",
+            bbox={
+                "x": int(bbox.get("x", 0)),
+                "y": int(bbox.get("y", 0)),
+                "width": bw,
+                "height": bh,
+            },
+            area_pct=round(float(item.get("area_pct", 0.0)), 2),
+            source="sam2_segment",
+            stats=stats,
+            score=float(item["score"]) if item.get("score") is not None else None,
+            mask_png_bytes=mask_bytes,
+        ))
+    return _dedup_regions(proposed)
+
+
 def propose_semantic_regions(
     image_path: Path,
     targets: List[str],
@@ -172,12 +402,20 @@ def propose_semantic_regions(
     min_side: int = 32,
     timeout: float = 60.0,
 ) -> List[ProposedRegion]:
-    """路线 B：利用多模态 VLM Grounding 定位用户点名的语义区域（如“天空”“人脸”“前景主体”）。"""
+    """路线 B 统一入口：优先调用远程 SAM 2.1 像素级语义分割服务，未配置或不可达时回退 VLM 矩形框定位。"""
+    if settings.segment_url:
+        try:
+            return propose_segment_regions(image_path, targets, settings, min_side=min_side, timeout=timeout)
+        except Exception:
+            # 远程分割服务暂时不可达时，若配了 VLM Key 则平滑降级到 VLM BBox，否则继续抛出
+            if not (settings.vlm_api_key or settings.llm_api_key):
+                raise
+
     key = settings.vlm_api_key or settings.llm_api_key
     url = settings.vlm_base_url or settings.llm_base_url
     model = settings.vlm_model or settings.llm_model
     if not key:
-        raise ValueError("语义区域定位需要配置在线多模态 API Key（IQAGENT_LLM_API_KEY 或 IQAGENT_VLM_API_KEY）")
+        raise ValueError("语义区域定位需要配置 IQAGENT_SEGMENT_URL 或在线多模态 API Key")
 
     from openai import OpenAI
 
@@ -225,7 +463,6 @@ def propose_semantic_regions(
             continue
         if rw <= 0 or rh <= 0:
             continue
-        # 兼容模型返回 0~1000 或 0~1 坐标
         if max(rx, ry, rw, rh) > 1.0:
             scale_div = 1000.0 if max(rx, ry, rw, rh) <= 1000.0 else float(max(orig_w, orig_h))
             rx, ry, rw, rh = rx / scale_div, ry / scale_div, rw / scale_div, rh / scale_div
@@ -244,9 +481,9 @@ def propose_semantic_regions(
             issue="semantic",
             bbox={"x": x0, "y": y0, "width": bw, "height": bh},
             area_pct=area_pct,
-            source="semantic",
+            source="vlm_bbox",
         ))
-    return proposed
+    return _dedup_regions(proposed)
 
 
 def name_regions_with_vlm(
@@ -295,7 +532,6 @@ def name_regions_with_vlm(
                     suffix = "（过曝区）" if r.issue == "overexposed" else ("（欠曝区）" if r.issue == "underexposed" else "")
                     r.label = f"{name}{suffix}"
     except Exception:
-        # 语义命名失败不影响核心打分，保留纯方位标签即可
         return
 
 
@@ -307,15 +543,24 @@ def render_region_overlay(
     *,
     max_side: int = 1280,
 ) -> Path:
-    """在预览图上绘制半透明热力填充、彩色边框与 R1/R2 编号徽章，保存至 output_dir。"""
+    """绘制区域叠加可视化图：
+    - 若区域带有像素级 Mask（SAM 2.1），按真实物体轮廓半透明填充并绘制 2px 清晰边缘轮廓线；
+    - 否则按矩形框半透明填充与描边。
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     out_path = output_dir / f"overlay-{assessment_id}.jpg"
 
-    palette = {
-        "overexposed": ((239, 68, 68, 56), (220, 38, 38, 255)),      # 红：过曝
-        "underexposed": ((59, 130, 246, 62), (37, 99, 235, 255)),    # 蓝：欠曝
-        "semantic": ((99, 102, 241, 52), (79, 70, 229, 255)),        # 紫：语义目标
+    issue_palette = {
+        "overexposed": ((239, 68, 68), (220, 38, 38)),       # 红：过曝
+        "underexposed": ((59, 130, 246), (37, 99, 235)),     # 蓝：欠曝
     }
+    semantic_cycle = [
+        ((79, 70, 229), (67, 56, 202)),      # 靛紫
+        ((14, 165, 233), (2, 132, 199)),     # 天青
+        ((16, 185, 129), (5, 150, 105)),     # 翠绿
+        ((245, 158, 11), (217, 119, 6)),     # 琥珀
+        ((236, 72, 153), (219, 39, 119)),    # 玫红
+    ]
 
     with Image.open(image_path) as img:
         orig_w, orig_h = img.size
@@ -329,27 +574,57 @@ def render_region_overlay(
         overlay = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)
         stroke = max(2, int(round(min(rw, rh) * 0.004)))
+        sem_idx = 0
 
         for reg in regions:
-            fill_rgba, border_rgba = palette.get(reg.issue, palette["semantic"])
+            if reg.issue in issue_palette:
+                fill_rgb, border_rgb = issue_palette[reg.issue]
+            else:
+                fill_rgb, border_rgb = semantic_cycle[sem_idx % len(semantic_cycle)]
+                sem_idx += 1
+
             bx = reg.bbox
             x0 = int(round(bx["x"] * sx))
             y0 = int(round(bx["y"] * sy))
             x1 = int(round((bx["x"] + bx["width"]) * sx))
             y1 = int(round((bx["y"] + bx["height"]) * sy))
 
-            draw.rectangle([x0, y0, x1, y1], fill=fill_rgba, outline=border_rgba, width=stroke)
+            if reg.mask_png_bytes:
+                # 像素级真实轮廓渲染（半透明填充 + 清晰轮廓边线）
+                with Image.open(io.BytesIO(reg.mask_png_bytes)) as m_raw:
+                    m_resized = m_raw.convert("L").resize((rw, rh), Image.Resampling.NEAREST)
+                    # 二值化保证干净
+                    binary = m_resized.point(lambda v: 255 if v >= 128 else 0)
+                    # 半透明前景着色
+                    fill_alpha = binary.point(lambda v: 82 if v else 0)
+                    color_layer = Image.new("RGBA", (rw, rh), (*fill_rgb, 255))
+                    color_layer.putalpha(fill_alpha)
+                    overlay = Image.alpha_composite(overlay, color_layer)
 
-            # 左上角编号徽章（R1, R2...）
+                    # 形态学膨胀减原图得到清晰外轮廓线
+                    dilated = binary.filter(ImageFilter.MaxFilter(5))
+                    edge_mask = ImageChops.difference(dilated, binary)
+                    edge_alpha = edge_mask.point(lambda v: 235 if v else 0)
+                    edge_layer = Image.new("RGBA", (rw, rh), (*border_rgb, 255))
+                    edge_layer.putalpha(edge_alpha)
+                    overlay = Image.alpha_composite(overlay, edge_layer)
+                    draw = ImageDraw.Draw(overlay)
+
+                    # 徽章放在前景轮廓外接框的左上内侧
+                    tag_x = max(4, min(x0 + 8, rw - 38))
+                    tag_y = max(4, min(y0 + 8, rh - 24))
+            else:
+                draw.rectangle([x0, y0, x1, y1], fill=(*fill_rgb, 56), outline=(*border_rgb, 255), width=stroke)
+                tag_x = min(x0, max(0, rw - 38))
+                tag_y = y0 - 20 if y0 >= 20 else y0
+
             tag = reg.id
-            tag_w = max(26, len(tag) * 9 + 12)
+            tag_w = max(28, len(tag) * 9 + 12)
             tag_h = 20
-            tx0 = min(x0, max(0, rw - tag_w))
-            ty0 = y0 - tag_h if y0 >= tag_h else y0
-            draw.rectangle([tx0, ty0, tx0 + tag_w, ty0 + tag_h], fill=border_rgba)
-            draw.text((tx0 + 6, ty0 + 4), tag, fill=(255, 255, 255, 255))
+            draw.rectangle([tag_x, tag_y, tag_x + tag_w, tag_y + tag_h], fill=(*border_rgb, 240))
+            draw.text((tag_x + 6, tag_y + 4), tag, fill=(255, 255, 255, 255))
 
         merged = Image.alpha_composite(base, overlay).convert("RGB")
-        merged.save(out_path, format="JPEG", quality=88)
+        merged.save(out_path, format="JPEG", quality=90)
 
     return out_path
