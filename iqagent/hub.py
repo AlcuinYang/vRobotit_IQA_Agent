@@ -443,6 +443,126 @@ class Hub:
         self._save(assessment)
         return assessment
 
+    def analyze_regions(
+        self,
+        image_path: str,
+        capabilities: Optional[List[str]] = None,
+        *,
+        targets: Optional[List[str]] = None,
+        mode: str = "auto",
+        max_regions: int = 4,
+        respect_mounts: bool = True,
+    ) -> Dict[str, Any]:
+        """主动式区域级画质分析（统一集成路线 A 物理信号检测 + 路线 B 语义目标定位）。
+
+        - targets 非空或 mode="semantic"：走路线 B（VLM 语义定位目标区域），离线无 Key 时平滑降级为路线 A；
+        - targets 为空或 mode="signal"：走路线 A（原图亮度连通域检测过曝/欠曝区 + 在线可选 VLM 语义命名）；
+        - mode="hybrid"：合并路线 A 的物理异常区与路线 B 的语义目标区；
+        - 所有候选区域并发复用 assess_region() 打分，并生成带编号框与热力着色的叠加预览图。
+        """
+        from .regions import (
+            name_regions_with_vlm,
+            propose_semantic_regions,
+            propose_signal_regions,
+            render_region_overlay,
+        )
+
+        path = self.resolve_path(image_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"找不到图片：{path}")
+        width, height, _ = _read_image_info(path)
+
+        req_caps = capabilities or ["exposure.single"]
+        clean_targets = [str(t).strip() for t in (targets or []) if str(t).strip()]
+        effective_mode = mode if mode in ("auto", "signal", "semantic", "hybrid") else "auto"
+        if effective_mode == "auto":
+            effective_mode = "semantic" if clean_targets else "signal"
+
+        proposed = []
+        notes: List[str] = []
+
+        if effective_mode in ("semantic", "hybrid") and clean_targets:
+            try:
+                proposed.extend(propose_semantic_regions(path, clean_targets, self.settings))
+            except Exception as err:
+                notes.append(f"语义目标定位不可用（{err}），已改用物理亮度检测")
+                effective_mode = "signal"
+
+        if effective_mode in ("signal", "hybrid") or (not proposed and effective_mode == "signal"):
+            sig_regions = propose_signal_regions(path, max_regions=max(1, min(8, int(max_regions))))
+            for r in sig_regions:
+                if len(proposed) >= max(1, min(8, int(max_regions))):
+                    break
+                r.id = f"R{len(proposed) + 1}"
+                proposed.append(r)
+
+        # 同时做一次全图基准评估，方便大脑对照“全图 vs 各局部区域”
+        full_assessment = self.assess(str(path), req_caps, respect_mounts=respect_mounts)
+
+        if not proposed:
+            return {
+                "assessment_id": full_assessment.id,
+                "task": "regions",
+                "mode": effective_mode,
+                "image": str(path),
+                "size": f"{width}x{height}",
+                "overall_results": full_assessment.public_view().get("results", []),
+                "regions": [],
+                "summary": "未检测到明显的高光过曝或暗部欠曝集中区域，画面整体亮度分布较均匀。",
+                **({"note": "；".join(notes)} if notes else {}),
+            }
+
+        overlay_path = render_region_overlay(path, proposed, self.settings.reports_dir, full_assessment.id)
+
+        # 路线 A 且配置了在线 VLM Key 时，为 R1/R2 编号框补充一句中文语义名
+        if any(r.source == "signal" for r in proposed) and (self.settings.vlm_api_key or self.settings.llm_api_key):
+            name_regions_with_vlm(overlay_path, proposed, self.settings)
+
+        def score_one(reg):
+            reg_assessment = self.assess_region(
+                str(path), reg.bbox, req_caps, respect_mounts=respect_mounts,
+            )
+            pub = reg_assessment.public_view()
+            return {
+                "id": reg.id,
+                "label": reg.label,
+                "issue": reg.issue,
+                "source": reg.source,
+                "bbox": reg.bbox,
+                "area_pct": reg.area_pct,
+                "stats": reg.stats,
+                "assessment_id": reg_assessment.id,
+                "results": pub.get("results", []),
+                "mock": any(r.mock for r in reg_assessment.results),
+            }
+
+        workers = min(len(proposed), max(1, self.settings.max_workers))
+        if workers <= 1:
+            region_items = [score_one(r) for r in proposed]
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                region_items = list(pool.map(score_one, proposed))
+
+        if any(item.get("mock") for item in region_items) or any(r.mock for r in full_assessment.results):
+            notes.append("部分或全部结果来自 mock 实现，仅用于演示框架，不代表真实模型的判断")
+
+        for item in region_items:
+            item.pop("mock", None)
+
+        out: Dict[str, Any] = {
+            "assessment_id": full_assessment.id,
+            "task": "regions",
+            "mode": effective_mode,
+            "image": str(path),
+            "overlay_image": str(overlay_path),
+            "size": f"{width}x{height}",
+            "overall_results": full_assessment.public_view().get("results", []),
+            "regions": region_items,
+        }
+        if notes:
+            out["note"] = "；".join(notes)
+        return out
+
     # ---------- 双图对比评估 ----------
 
     def compare(

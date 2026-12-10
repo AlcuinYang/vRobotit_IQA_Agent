@@ -450,6 +450,7 @@ class WebApp:
             return False
         allowed_roots = [
             self.hub.settings.uploads_dir.resolve(),
+            self.hub.settings.reports_dir.resolve(),
             self.hub.settings.workspace.resolve(),
         ]
         for root in allowed_roots:

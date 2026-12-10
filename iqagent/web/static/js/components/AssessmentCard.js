@@ -28,6 +28,7 @@ export default {
   },
   setup(props) {
     const isPair = computed(() => props.assessment.task === "pair" && Boolean(props.assessment.image_b));
+    const isRegions = computed(() => props.assessment.task === "regions" && Array.isArray(props.assessment.regions));
     const isRegion = computed(() => props.assessment.task === "region" && Boolean(props.assessment.region));
 
     const fileNameA = computed(() => cleanFileName(props.assessment.image));
@@ -78,6 +79,7 @@ export default {
 
     return {
       isPair,
+      isRegions,
       isRegion,
       fileNameA,
       fileNameB,
@@ -117,6 +119,7 @@ export default {
                 {{ isPair ? (fileNameA + ' vs ' + fileNameB) : fileNameA }}
               </div>
               <span v-if="isPair" class="task-tag">双图对比</span>
+              <span v-else-if="isRegions" class="task-tag">区域级分析</span>
               <span v-else-if="isRegion" class="task-tag">局部评估</span>
             </div>
             <div class="iqa-meta-sub">{{ metaSub }}</div>
@@ -139,8 +142,57 @@ export default {
         </div>
       </div>
 
+      <!-- Auto-Localized Multi-Region Analysis -->
+      <div v-if="isRegions" class="iqa-metrics">
+        <div v-if="assessment.overlay_image" style="margin-bottom: 10px;">
+          <img
+            :src="imageUrl(assessment.overlay_image)"
+            alt="区域标注图"
+            style="width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: #111215; cursor: zoom-in;"
+            title="点击打开画质检视器"
+            @click="openImageInspector(assessment.overlay_image, { mode: 'view' })"
+          />
+        </div>
+
+        <div v-if="!assessment.regions.length" style="font-size: 13px; color: var(--muted);">
+          {{ assessment.summary || '未检测到明显的过曝或欠曝集中区域。' }}
+        </div>
+
+        <div
+          v-for="reg in assessment.regions"
+          :key="reg.id"
+          style="padding: 10px 12px; border-radius: 12px; background: var(--surface-subtle); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;"
+        >
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 7px;">
+              <span class="task-tag">{{ reg.id }}</span>
+              <strong style="font-size: 13.5px;">{{ reg.label }}</strong>
+            </div>
+            <span class="mono" style="font-size: 11.5px; color: var(--muted);">
+              占比 {{ reg.area_pct }}% · {{ reg.bbox.width }}×{{ reg.bbox.height }}
+            </span>
+          </div>
+          <div v-for="r in reg.results" :key="r.capability" class="metric-row">
+            <div class="metric-label">
+              <span class="metric-name">{{ r.name }}</span>
+              <span v-if="r.direction" class="metric-dir">{{ r.direction }}</span>
+            </div>
+            <template v-if="r.status === 'ok' && r.score != null">
+              <div class="metric-bar-wrap">
+                <div class="metric-bar" :class="'bar-' + scoreTier(r.score).cls" :style="{ width: Math.max(2, Math.min(100, r.score)) + '%' }"></div>
+              </div>
+              <div class="metric-score">{{ r.score }}</div>
+            </template>
+            <div v-else class="metric-status">
+              <span>{{ r.reason || '' }}</span>
+              <span class="status-tag">{{ STATUS_LABELS[r.status] || r.status }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Pair Comparison Metrics -->
-      <div v-if="isPair" class="iqa-metrics">
+      <div v-else-if="isPair" class="iqa-metrics">
         <div v-for="r in assessment.results" :key="r.capability" class="pair-row">
           <div class="metric-label">
             <span class="metric-name">{{ r.name }}</span>

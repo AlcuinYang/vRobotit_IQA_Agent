@@ -141,6 +141,7 @@ REGION_TAG_PATTERN = re.compile(
 )
 FOLLOWUP_WORDS = ["为什么", "原因", "详细", "解读", "怎么看", "情况"]
 COMPARE_WORDS = ["对比", "比较", "哪张", "哪个好", "差别", "差异", "这两张", "前后", "vs", "VS"]
+REGION_ANALYZE_WORDS = ["区域级", "哪些区域", "哪里过曝", "哪里欠曝", "哪里亮", "哪里暗", "过曝区域", "欠曝区域", "分区域"]
 # 目录里没有、但用户常问的方面（F3）
 UNSUPPORTED_WORDS = ["噪声", "噪点", "模糊", "清晰度", "锐度", "压缩", "伪影", "美学", "构图"]
 
@@ -233,6 +234,12 @@ class OfflineBrain(Brain):
                          f"评估范围：{'、'.join(paths)}；评估项目：{'、'.join(capabilities) or '全部默认项'}。"
                          f"回复“确认”开始。")
 
+        if not region and any(w in text for w in REGION_ANALYZE_WORDS):
+            return _call("analyze_regions", {
+                "image_path": paths[0],
+                "capabilities": capabilities or ["exposure.single"],
+            })
+
         return _call("assess_image", {
             "image_path": paths[0],
             "capabilities": capabilities or None,
@@ -318,6 +325,8 @@ class OfflineBrain(Brain):
             return _text(f"报告已导出：{data['path']}")
         if "csv" in data:
             return _text(_batch_text(data))
+        if data.get("task") == "regions" and "regions" in data:
+            return _text(_regions_text(data))
         if "results" in data:
             tool_name = ""
             if len(messages) >= 2:
@@ -480,6 +489,30 @@ def _batch_text(data: Dict[str, Any]) -> str:
     for error in data["errors"]:
         lines.append(f"- 未完成：{error['image']}（{error['reason']}）")
     return "\n".join(lines)
+
+
+def _regions_text(data: Dict[str, Any]) -> str:
+    regions = data.get("regions") or []
+    if not regions:
+        return data.get("summary") or "未检测到明显的过曝或欠曝集中区域，画面整体亮度分布较均匀。"
+    rows = ["| 区域 | 类型与位置 | 面积占比 | 评估结果 |", "|---|---|---|---|"]
+    issue_names = {"overexposed": "过曝", "underexposed": "欠曝", "semantic": "语义目标"}
+    summaries = []
+    for reg in regions:
+        scores = []
+        for r in reg.get("results") or []:
+            if r.get("status") == "ok":
+                s = f"{r['name']} {r['score']}" + (f"（{r['direction']}）" if r.get("direction") else "")
+                scores.append(s)
+            else:
+                scores.append(f"{r['name']} 未取得结果")
+        score_str = "；".join(scores) or "—"
+        rows.append(f"| {reg['id']} | {reg['label']} | {reg.get('area_pct', 0)}% | {score_str} |")
+        summaries.append(f"{reg['id']}（{reg['label']}，{issue_names.get(reg.get('issue'), '局部')}，占比 {reg.get('area_pct', 0)}%）：{score_str}")
+    text = "\n".join(rows) + "\n\n区域级评估完成：" + "；".join(summaries) + "。"
+    if data.get("note"):
+        text += f"\n（注：{data['note']}）"
+    return text
 
 
 def _find_format(text: str) -> Optional[str]:

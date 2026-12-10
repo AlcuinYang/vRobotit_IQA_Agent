@@ -388,10 +388,10 @@ export async function sendMessage(overrideText = null, onScrollBottom = null) {
         }
         if (
           ev.ok &&
-          (ev.name === "assess_image" || ev.name === "compare_images") &&
+          (ev.name === "assess_image" || ev.name === "compare_images" || ev.name === "analyze_regions") &&
           ev.output &&
           ev.output.assessment_id &&
-          Array.isArray(ev.output.results)
+          (Array.isArray(ev.output.results) || Array.isArray(ev.output.regions))
         ) {
           assistantItem.assessment = ev.output;
           assistantItem.assessmentId = ev.output.assessment_id;

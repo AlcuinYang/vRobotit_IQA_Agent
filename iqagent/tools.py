@@ -67,6 +67,16 @@ def _assess_image(hub: Hub, args: Dict[str, Any]) -> Any:
     ).public_view()
 
 
+def _analyze_regions(hub: Hub, args: Dict[str, Any]) -> Any:
+    return hub.analyze_regions(
+        args["image_path"],
+        args.get("capabilities"),
+        targets=args.get("targets"),
+        mode=args.get("mode") or "auto",
+        max_regions=int(args.get("max_regions") or 4),
+    )
+
+
 def _compare_images(hub: Hub, args: Dict[str, Any]) -> Any:
     return hub.compare(
         args["image_a"],
@@ -120,6 +130,32 @@ TOOLS: List[Tool] = [
             "required": ["image_path"],
         },
         handler=_assess_image,
+    ),
+    Tool(
+        name="analyze_regions",
+        description="主动式区域级画质分析：自动定位图片中过曝/欠曝的异常区域（物理信号检测），或定位用户点名的语义区域（如天空、人脸、前景主体），"
+                    "并分别对每个区域打分、生成带编号框（R1/R2...）与热力着色的叠加预览图。"
+                    "当用户问“哪里过曝哪里欠曝”“区域级曝光评估”“天空/人脸局部打分如何”且没有手动画框时调用此工具。",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string", "description": "图片路径"},
+                "capabilities": _CAPABILITIES_PARAM,
+                "targets": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选：用户点名的语义区域列表（如 ['天空', '人脸', '前景建筑']）。不填则自动检测物理过曝/欠曝区域。",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["auto", "signal", "semantic", "hybrid"],
+                    "description": "区域提议模式：auto（有 targets 走语义定位，否则走物理检测）、signal、semantic、hybrid。",
+                },
+                "max_regions": {"type": "integer", "description": "最多分析几个显著区域，默认 4"},
+            },
+            "required": ["image_path"],
+        },
+        handler=_analyze_regions,
     ),
     Tool(
         name="compare_images",

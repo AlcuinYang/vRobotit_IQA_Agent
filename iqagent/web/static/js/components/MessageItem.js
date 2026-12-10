@@ -34,7 +34,10 @@ export default {
     const exportStatus = ref(null); // { ok: boolean, text: string, href?: string }
 
     const hasCard = computed(() =>
-      Boolean(props.item.assessment && Array.isArray(props.item.assessment.results))
+      Boolean(
+        props.item.assessment &&
+        (Array.isArray(props.item.assessment.results) || Array.isArray(props.item.assessment.regions))
+      )
     );
 
     const cleanedProse = computed(() => cleanAssistantProse(props.item.text, hasCard.value));
