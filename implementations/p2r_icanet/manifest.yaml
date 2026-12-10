@@ -1,0 +1,28 @@
+id: p2r-icanet
+capability: clarity.single
+kind: lab_model
+name: P2R-ICANet
+description: 评估整图清晰度并定位散焦、运动模糊、采样模糊和雾化，提供通过模型核对的中文评语。
+version: p2r-demo-v3-ea-20261121
+author: 吴斑昱
+source: P2R-ICANet 项目
+
+call:
+  type: http
+  url: ${P2R_ICANET_URL}
+  file_field: image
+  headers:
+    Authorization: "Bearer ${P2R_ICANET_TOKEN}"
+  timeout: 960
+
+output:
+  score: score
+  score_range: [0, 100]
+  higher_is_better: true
+  explanation: explanation
+  # 原始调用记录还含 commentary_status、透明遮罩 mask_url 和叠加原图 overlay_url。
+  # 模型暂缓发布评语时，explanation 为空，分数和图仍可使用。
+
+applicability:
+  supports_region: false
+  formats: [jpeg, mpo, png, webp, bmp, tiff]
