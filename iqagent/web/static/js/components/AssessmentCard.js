@@ -157,6 +157,7 @@ export default {
         <div v-if="!assessment.regions.length" style="font-size: 13px; color: var(--muted);">
           {{ assessment.summary || '未检测到明显的过曝或欠曝集中区域。' }}
         </div>
+        <div v-if="assessment.note" style="font-size: 12px; color: var(--muted); line-height: 1.5;">注：{{ assessment.note }}</div>
 
         <div
           v-for="reg in assessment.regions"
@@ -172,6 +173,7 @@ export default {
               占比 {{ reg.area_pct }}% · {{ reg.bbox.width }}×{{ reg.bbox.height }}
             </span>
           </div>
+          <div v-if="reg.scope_note" style="font-size: 12px; color: var(--muted); line-height: 1.5;">{{ reg.scope_note }}</div>
           <div v-for="r in reg.results" :key="r.capability" class="metric-row">
             <div class="metric-label">
               <span class="metric-name">{{ r.name }}</span>

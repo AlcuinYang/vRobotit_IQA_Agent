@@ -15,6 +15,7 @@ import base64
 import collections
 import io
 import json
+import math
 import mimetypes
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,6 +95,10 @@ class ProposedRegion:
     stats: Dict[str, Any] = field(default_factory=dict)
     score: Optional[float] = None             # 检测/分割置信度（可选）
     mask_png_bytes: Optional[bytes] = None    # 仅在内存中使用，不序列化到 JSON
+    aliases: List[str] = field(default_factory=list)   # 去重时并入本区域的其他目标名（如“河水”并入“河”）
+    score_bbox: Optional[Dict[str, int]] = None        # 实际送去打分的矩形；None 表示就是 bbox
+    score_scope: str = "bbox"                 # "bbox" 按外接矩形打分 | "object_interior" 按物体内部矩形打分
+    scope_note: str = ""                      # 给用户看的打分范围说明
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -109,6 +114,18 @@ class ProposedRegion:
         if self.score is not None:
             d["confidence"] = round(float(self.score), 3)
         return d
+
+
+def translate_target(label: str, query: Optional[str] = None) -> Tuple[str, bool]:
+    """把目标名换成 GroundingDINO 能懂的英文检测词，返回 (检测词, 是否可靠)。
+    优先用大脑给的英文词，其次查对照表；都没有时原样返回，并标记为不可靠（中文词检测效果差）。"""
+    if query and query.strip():
+        return query.strip(), True
+    clean = label.strip()
+    translated = _translate_target_to_query(clean)
+    if translated != clean:
+        return translated, True
+    return clean, clean.isascii()
 
 
 def _translate_target_to_query(label: str) -> str:
@@ -142,7 +159,10 @@ def _dedup_regions(regions: List[ProposedRegion], iou_threshold: float = 0.72) -
     )
     kept: List[ProposedRegion] = []
     for cand in ordered:
-        if any(_bbox_iou(cand.bbox, existing.bbox) >= iou_threshold for existing in kept):
+        same = next((k for k in kept if _bbox_iou(cand.bbox, k.bbox) >= iou_threshold), None)
+        if same is not None:
+            # 近义词区域并入已保留的区域，记下名字，避免之后被当成“没找到”
+            same.aliases.extend([cand.label] + cand.aliases)
             continue
         kept.append(cand)
     for idx, reg in enumerate(kept, 1):
@@ -327,18 +347,22 @@ def propose_segment_regions(
     *,
     min_side: int = 32,
     timeout: float = 60.0,
+    queries: Optional[List[str]] = None,
 ) -> List[ProposedRegion]:
-    """路线 B 优先实现：调用远程 GroundingDINO + SAM 2.1 HTTP 服务，获取像素级语义分割 Mask。"""
+    """路线 B 优先实现：调用远程 GroundingDINO + SAM 2.1 HTTP 服务，获取像素级语义分割 Mask。
+    queries 是与 targets 一一对应的英文检测词（由大脑给出），缺了的再查对照表。"""
     base = (settings.segment_url or "").strip().rstrip("/")
     if not base:
         raise ValueError("未配置 IQAGENT_SEGMENT_URL")
     url = base if base.endswith("/segment") else f"{base}/segment"
 
-    payload_targets = [
-        {"label": t, "query": _translate_target_to_query(t)}
-        for t in targets
-        if t.strip()
-    ]
+    queries = list(queries or [])
+    payload_targets = []
+    for i, t in enumerate(targets):
+        if not t.strip():
+            continue
+        query, _ = translate_target(t, queries[i] if i < len(queries) else None)
+        payload_targets.append({"label": t, "query": query})
     headers: Dict[str, str] = {}
     if settings.segment_token:
         headers["Authorization"] = f"Bearer {settings.segment_token}"
@@ -401,11 +425,14 @@ def propose_semantic_regions(
     *,
     min_side: int = 32,
     timeout: float = 60.0,
+    queries: Optional[List[str]] = None,
 ) -> List[ProposedRegion]:
     """路线 B 统一入口：优先调用远程 SAM 2.1 像素级语义分割服务，未配置或不可达时回退 VLM 矩形框定位。"""
     if settings.segment_url:
         try:
-            return propose_segment_regions(image_path, targets, settings, min_side=min_side, timeout=timeout)
+            return propose_segment_regions(
+                image_path, targets, settings, min_side=min_side, timeout=timeout, queries=queries,
+            )
         except Exception:
             # 远程分割服务暂时不可达时，若配了 VLM Key 则平滑降级到 VLM BBox，否则继续抛出
             if not (settings.vlm_api_key or settings.llm_api_key):
@@ -484,6 +511,95 @@ def propose_semantic_regions(
             source="vlm_bbox",
         ))
     return _dedup_regions(proposed)
+
+
+# 物体内部矩形至少要覆盖物体这么大比例的面积，才用它打分；否则退回外接矩形
+INNER_BOX_MIN_SHARE = 0.3
+
+
+def largest_inner_box(mask_png_bytes: bytes, image_size: Tuple[int, int], grid_max: int = 128) -> Optional[Dict[str, Any]]:
+    """在 Mask 里找一个完全落在物体内部的最大矩形（原图像素坐标）。
+
+    做法：把 Mask 缩成不超过 grid_max 的网格，几乎全被物体覆盖的格子记为“在内部”，
+    再逐行用直方图法求全是内部格子的最大矩形。返回 {"box", "mask_area_px"}；Mask 为空时返回 None。
+    """
+    orig_w, orig_h = image_size
+    with Image.open(io.BytesIO(mask_png_bytes)) as m_img:
+        binary = m_img.convert("L").point(lambda v: 255 if v >= 128 else 0)
+    mw, mh = binary.size
+    fg_count = binary.histogram()[255]
+    if fg_count == 0:
+        return None
+    mask_area_px = fg_count / (mw * mh) * (orig_w * orig_h)
+
+    scale = min(1.0, grid_max / max(mw, mh))
+    gw, gh = max(1, int(round(mw * scale))), max(1, int(round(mh * scale)))
+    cells = list(binary.resize((gw, gh), Image.Resampling.BOX).getdata())
+
+    best = (0, 0, 0, 0, 0)                     # 面积, 列, 行, 宽, 高（单位：格）
+    heights = [0] * gw
+    for y in range(gh):
+        for x in range(gw):
+            heights[x] = heights[x] + 1 if cells[y * gw + x] >= 250 else 0
+        stack: List[Tuple[int, int]] = []      # (起始列, 高度)
+        for x in range(gw + 1):
+            h = heights[x] if x < gw else 0
+            start = x
+            while stack and stack[-1][1] >= h:
+                sx, sh = stack.pop()
+                area = sh * (x - sx)
+                if area > best[0]:
+                    best = (area, sx, y - sh + 1, x - sx, sh)
+                start = sx
+            stack.append((start, h))
+    if best[0] == 0:
+        return {"box": None, "mask_area_px": mask_area_px}
+
+    _, gx, gy, gwid, ghei = best
+    fx, fy = orig_w / gw, orig_h / gh
+    # 向内取整，保证矩形不越出物体
+    x0, y0 = math.ceil(gx * fx), math.ceil(gy * fy)
+    x1, y1 = math.floor((gx + gwid) * fx), math.floor((gy + ghei) * fy)
+    if x1 <= x0 or y1 <= y0:
+        return {"box": None, "mask_area_px": mask_area_px}
+    return {"box": {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}, "mask_area_px": mask_area_px}
+
+
+def choose_scoring_box(reg: ProposedRegion, image_size: Tuple[int, int], min_side: int = 32) -> None:
+    """决定这个区域用哪个矩形去打分，结果写回 reg.score_bbox / score_scope / scope_note。
+
+    评估模型只接受矩形图片，所以有像素级轮廓时，优先用物体内部的最大矩形（只含物体本身的原图像素，
+    不改动任何像素）；物体太细长或不规则、内部取不到够大的矩形时，退回外接矩形并说明框内物体占多少。
+    """
+    reg.score_bbox, reg.score_scope, reg.scope_note = None, "bbox", ""
+    if reg.source == "signal":
+        return                                  # 过曝/欠曝区本身就是按矩形圈出来的
+    if reg.mask_png_bytes is None:
+        reg.scope_note = "没有像素级轮廓（分割服务未配置或不可用），分数按定位矩形评估，框内可能包含周边内容"
+        return
+
+    bbox_area = max(1, reg.bbox["width"] * reg.bbox["height"])
+    try:
+        info = largest_inner_box(reg.mask_png_bytes, image_size)
+    except Exception:
+        info = None
+    if info is None:
+        reg.scope_note = "像素级轮廓无法读取，分数按外接矩形评估，框内可能包含周边内容"
+        return
+
+    inner = info["box"]
+    mask_area = max(1.0, info["mask_area_px"])
+    if inner and min(inner["width"], inner["height"]) >= min_side:
+        share = inner["width"] * inner["height"] / mask_area
+        if share >= INNER_BOX_MIN_SHARE:
+            reg.score_bbox = inner
+            reg.score_scope = "object_interior"
+            reg.scope_note = f"分数按物体内部最大矩形评估（覆盖物体面积约 {min(share, 1.0):.0%}），只含物体本身的像素"
+            return
+
+    coverage = min(1.0, mask_area / bbox_area)
+    reg.scope_note = (f"物体形状细长或不规则，内部取不到足够大的矩形，分数按外接矩形评估，"
+                      f"框内物体像素约占 {coverage:.0%}，其余是周边内容")
 
 
 def name_regions_with_vlm(
@@ -617,6 +733,15 @@ def render_region_overlay(
                 draw.rectangle([x0, y0, x1, y1], fill=(*fill_rgb, 56), outline=(*border_rgb, 255), width=stroke)
                 tag_x = min(x0, max(0, rw - 38))
                 tag_y = y0 - 20 if y0 >= 20 else y0
+
+            if reg.score_bbox and reg.score_bbox != reg.bbox:
+                # 实际打分的物体内部矩形：白色细框
+                sb = reg.score_bbox
+                draw.rectangle(
+                    [int(round(sb["x"] * sx)), int(round(sb["y"] * sy)),
+                     int(round((sb["x"] + sb["width"]) * sx)), int(round((sb["y"] + sb["height"]) * sy))],
+                    outline=(255, 255, 255, 230), width=max(1, stroke // 2),
+                )
 
             tag = reg.id
             tag_w = max(28, len(tag) * 9 + 12)

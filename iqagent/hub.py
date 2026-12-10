@@ -156,6 +156,16 @@ class Assessment:
         return cls(results=results, **filtered)
 
 
+def _missing_targets(targets: List[str], regions: List[Any]) -> List[str]:
+    """找出点名了但没有定位到的目标。区域名或去重并入的别名与目标名相同或互相包含，都算找到。"""
+    names = []
+    for reg in regions:
+        names.append(reg.label)
+        names.extend(reg.aliases)
+    names = [n.strip() for n in names if n and n.strip()]
+    return [t for t in targets if not any(t == n or t in n or n in t for n in names)]
+
+
 class Hub:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -455,6 +465,7 @@ class Hub:
         capabilities: Optional[List[str]] = None,
         *,
         targets: Optional[List[str]] = None,
+        target_queries: Optional[List[str]] = None,
         mode: str = "auto",
         max_regions: int = 4,
         respect_mounts: bool = True,
@@ -465,12 +476,15 @@ class Hub:
         - targets 为空或 mode="signal"：走路线 A（原图亮度连通域检测过曝/欠曝区 + 在线可选 VLM 语义命名）；
         - mode="hybrid"：合并路线 A 的物理异常区与路线 B 的语义目标区；
         - 所有候选区域并发复用 assess_region() 打分，并生成带编号框与热力着色的叠加预览图。
+        - target_queries 是与 targets 一一对应的英文检测词（由大脑给出），供分割服务使用。
         """
         from .regions import (
+            choose_scoring_box,
             name_regions_with_vlm,
             propose_semantic_regions,
             propose_signal_regions,
             render_region_overlay,
+            translate_target,
         )
 
         path = self.resolve_path(image_path)
@@ -484,20 +498,34 @@ class Hub:
         if effective_mode == "auto":
             effective_mode = "semantic" if clean_targets else "signal"
 
+        clean_queries = [str(q or "").strip() for q in (target_queries or [])]
+        limit = max(1, min(8, int(max_regions)))
+
         proposed = []
         notes: List[str] = []
+        missing_targets: List[str] = []
 
         if effective_mode in ("semantic", "hybrid") and clean_targets:
             try:
-                proposed.extend(propose_semantic_regions(path, clean_targets, self.settings))
+                semantic = propose_semantic_regions(path, clean_targets, self.settings, queries=clean_queries)
             except Exception as err:
                 notes.append(f"语义目标定位不可用（{err}），已改用物理亮度检测")
                 effective_mode = "signal"
+            else:
+                proposed.extend(semantic)
+                missing_targets = _missing_targets(clean_targets, semantic)
+                if missing_targets and semantic:
+                    notes.append(f"图中没有找到：{'、'.join(missing_targets)}")
+                if self.settings.segment_url:
+                    vague = [t for i, t in enumerate(clean_targets)
+                             if not translate_target(t, clean_queries[i] if i < len(clean_queries) else None)[1]]
+                    if vague:
+                        notes.append(f"「{'」「'.join(vague)}」没有对应的英文检测词，定位可能不准")
 
-        if effective_mode in ("signal", "hybrid") or (not proposed and effective_mode == "signal"):
-            sig_regions = propose_signal_regions(path, max_regions=max(1, min(8, int(max_regions))))
+        if effective_mode in ("signal", "hybrid"):
+            sig_regions = propose_signal_regions(path, max_regions=limit)
             for r in sig_regions:
-                if len(proposed) >= max(1, min(8, int(max_regions))):
+                if len(proposed) >= limit:
                     break
                 r.id = f"R{len(proposed) + 1}"
                 proposed.append(r)
@@ -506,6 +534,10 @@ class Hub:
         full_assessment = self.assess(str(path), req_caps, respect_mounts=respect_mounts)
 
         if not proposed:
+            if missing_targets:
+                summary = f"图中没有找到：{'、'.join(missing_targets)}。"
+            else:
+                summary = "未检测到明显的高光过曝或暗部欠曝集中区域，画面整体亮度分布较均匀。"
             return {
                 "assessment_id": full_assessment.id,
                 "task": "regions",
@@ -514,9 +546,14 @@ class Hub:
                 "size": f"{width}x{height}",
                 "overall_results": full_assessment.public_view().get("results", []),
                 "regions": [],
-                "summary": "未检测到明显的高光过曝或暗部欠曝集中区域，画面整体亮度分布较均匀。",
+                "summary": summary,
+                **({"missing_targets": missing_targets} if missing_targets else {}),
                 **({"note": "；".join(notes)} if notes else {}),
             }
+
+        # 先定下每个区域实际打分的矩形（叠加图上也要画出来）
+        for reg in proposed:
+            choose_scoring_box(reg, (width, height))
 
         overlay_path = render_region_overlay(path, proposed, self.settings.reports_dir, full_assessment.id)
 
@@ -526,22 +563,27 @@ class Hub:
 
         def score_one(reg):
             reg_assessment = self.assess_region(
-                str(path), reg.bbox, req_caps, respect_mounts=respect_mounts,
+                str(path), reg.score_bbox or reg.bbox, req_caps, respect_mounts=respect_mounts,
             )
             pub = reg_assessment.public_view()
-            return {
+            item = {
                 "id": reg.id,
                 "label": reg.label,
                 "issue": reg.issue,
                 "source": reg.source,
                 "has_mask": reg.mask_png_bytes is not None,
                 "bbox": reg.bbox,
+                "score_bbox": reg.score_bbox or reg.bbox,
+                "score_scope": reg.score_scope,
                 "area_pct": reg.area_pct,
                 "stats": reg.stats,
                 "assessment_id": reg_assessment.id,
                 "results": pub.get("results", []),
                 "mock": any(r.mock for r in reg_assessment.results),
             }
+            if reg.scope_note:
+                item["scope_note"] = reg.scope_note
+            return item
 
         workers = min(len(proposed), max(1, self.settings.max_workers))
         if workers <= 1:
@@ -566,6 +608,8 @@ class Hub:
             "overall_results": full_assessment.public_view().get("results", []),
             "regions": region_items,
         }
+        if missing_targets:
+            out["missing_targets"] = missing_targets
         if notes:
             out["note"] = "；".join(notes)
         return out

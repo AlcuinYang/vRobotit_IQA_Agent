@@ -72,6 +72,7 @@ def _analyze_regions(hub: Hub, args: Dict[str, Any]) -> Any:
         args["image_path"],
         args.get("capabilities"),
         targets=args.get("targets"),
+        target_queries=args.get("target_queries"),
         mode=args.get("mode") or "auto",
         max_regions=int(args.get("max_regions") or 4),
     )
@@ -145,6 +146,11 @@ TOOLS: List[Tool] = [
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "可选：用户点名的语义区域列表（如 ['天空', '人脸', '前景建筑']）。不填则自动检测物理过曝/欠曝区域。",
+                },
+                "target_queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "填了 targets 时必填：与 targets 一一对应的英文检测词，用简短的英文名词（如 ['sky', 'face', 'building']），供分割模型定位用。",
                 },
                 "mode": {
                     "type": "string",

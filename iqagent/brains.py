@@ -494,7 +494,10 @@ def _batch_text(data: Dict[str, Any]) -> str:
 def _regions_text(data: Dict[str, Any]) -> str:
     regions = data.get("regions") or []
     if not regions:
-        return data.get("summary") or "未检测到明显的过曝或欠曝集中区域，画面整体亮度分布较均匀。"
+        text = data.get("summary") or "未检测到明显的过曝或欠曝集中区域，画面整体亮度分布较均匀。"
+        if data.get("note"):
+            text += f"\n（注：{data['note']}）"
+        return text
     rows = ["| 区域 | 类型与位置 | 面积占比 | 评估结果 |", "|---|---|---|---|"]
     issue_names = {"overexposed": "过曝", "underexposed": "欠曝", "semantic": "语义目标"}
     summaries = []
@@ -510,6 +513,9 @@ def _regions_text(data: Dict[str, Any]) -> str:
         rows.append(f"| {reg['id']} | {reg['label']} | {reg.get('area_pct', 0)}% | {score_str} |")
         summaries.append(f"{reg['id']}（{reg['label']}，{issue_names.get(reg.get('issue'), '局部')}，占比 {reg.get('area_pct', 0)}%）：{score_str}")
     text = "\n".join(rows) + "\n\n区域级评估完成：" + "；".join(summaries) + "。"
+    scope_notes = [f"{reg['id']}：{reg['scope_note']}" for reg in regions if reg.get("scope_note")]
+    if scope_notes:
+        text += "\n\n评估范围：" + "；".join(scope_notes) + "。"
     if data.get("note"):
         text += f"\n（注：{data['note']}）"
     return text
