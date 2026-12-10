@@ -204,7 +204,13 @@ class Hub:
             })
         return {
             "capabilities": capabilities,
-            "supported_tasks": ["单图评价 (assess_image)", "局部区域评价 (assess_image + region)", "双图对比 (compare_images)", "批量评估 (assess_batch)"],
+            "supported_tasks": [
+                "单图评价 (assess_image)",
+                "局部区域评价 (assess_image + region)",
+                "主动式区域级分析与语义定位 (analyze_regions)",
+                "双图对比 (compare_images)",
+                "批量评估 (assess_batch)",
+            ],
             "glossary": self.catalog.glossary,
         }
 
