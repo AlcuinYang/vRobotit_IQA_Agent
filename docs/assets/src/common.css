@@ -1,0 +1,108 @@
+/* Shared design tokens and base layout for IQAgent 16:9 diagrams (1344 x 756) */
+:root {
+  --bg: #faf9f6;
+  --bg-dot: rgba(24, 24, 27, 0.045);
+  --surface: #ffffff;
+  --surface-subtle: #f4f2ec;
+  --surface-soft: #f7f6f2;
+  --text: #18181b;
+  --text-secondary: #52525b;
+  --muted: #71717a;
+  --faint: #a1a1aa;
+  --border: rgba(24, 24, 27, 0.09);
+  --border-strong: rgba(24, 24, 27, 0.16);
+  --accent: #4f46e5;
+  --accent-mid: #6366f1;
+  --accent-soft: rgba(79, 70, 229, 0.09);
+  --accent-border: rgba(79, 70, 229, 0.35);
+  --good: #10b981;
+  --good-soft: rgba(16, 185, 129, 0.12);
+  --mid: #d97706;
+  --mid-soft: rgba(217, 119, 6, 0.12);
+  --rose: #e11d48;
+  --rose-soft: rgba(225, 29, 72, 0.10);
+  --teal: #0d9488;
+  --teal-soft: rgba(13, 148, 136, 0.10);
+  --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --shadow-sm: 0 2px 6px rgba(24, 24, 27, 0.04), 0 1px 2px rgba(24, 24, 27, 0.03);
+  --shadow-md: 0 4px 16px rgba(24, 24, 27, 0.05), 0 1px 3px rgba(24, 24, 27, 0.03);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 1344px;
+  height: 756px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.slide {
+  width: 1344px;
+  height: 756px;
+  padding: 46px 56px 44px;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 92% 8%, rgba(79, 70, 229, 0.045), transparent 36%),
+    radial-gradient(circle at 8% 95%, rgba(16, 185, 129, 0.035), transparent 34%),
+    var(--bg);
+  position: relative;
+}
+
+.slide-header {
+  margin-bottom: 26px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.slide-title {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.slide-subtitle {
+  margin-top: 8px;
+  font-size: 16.5px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.brand-tag {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 5px 12px;
+  border-radius: 99px;
+  letter-spacing: 0.02em;
+  box-shadow: var(--shadow-xs);
+}
+
+.mono {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+svg.ico {
+  display: block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

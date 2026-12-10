@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>实验室模型接入与热切换</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .plug-layout {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 196px 1fr;
+      align-items: center;
+      padding-top: 6px;
+    }
+
+    .column-box {
+      height: 100%;
+      background: rgba(244, 242, 236, 0.72);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .col-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .col-badge {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 99px;
+    }
+
+    /* Left 3 steps */
+    .steps-list {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      position: relative;
+    }
+
+    .steps-list::before {
+      content: "";
+      position: absolute;
+      left: 31px;
+      top: 40px;
+      bottom: 40px;
+      width: 2px;
+      background: rgba(79, 70, 229, 0.18);
+      z-index: 0;
+    }
+
+    .author-step {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--shadow-xs);
+      position: relative;
+      z-index: 1;
+    }
+
+    .step-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .num-circle {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .step-h {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .step-name {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .cmd-chip {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    .step-p {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .step-icon {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    /* Middle Arrow */
+    .mid-connector {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 8px;
+    }
+
+    .mid-pill {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(79, 70, 229, 0.20);
+      padding: 6px 12px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    /* Right Model Cards */
+    .cards-stack {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .model-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .model-card.active {
+      border: 2px solid var(--accent);
+      background: linear-gradient(135deg, #ffffff 68%, rgba(79, 70, 229, 0.055));
+    }
+
+    .model-title-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+
+    .model-name {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .ver-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-subtle);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 99px;
+      font-size: 12.8px;
+      font-weight: 600;
+    }
+
+    .status-on {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .status-off {
+      background: var(--surface-subtle);
+      color: var(--muted);
+    }
+
+    .green-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--good);
+    }
+
+    .model-meta {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Toggle Switch */
+    .toggle {
+      width: 52px;
+      height: 29px;
+      border-radius: 99px;
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .toggle.on {
+      background: var(--accent);
+      justify-content: flex-end;
+    }
+
+    .toggle.off {
+      background: #d4d4d8;
+      justify-content: flex-start;
+    }
+
+    .toggle-knob {
+      width: 23px;
+      height: 23px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+
+    .info-bar {
+      margin-top: auto;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.8px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .info-bar svg {
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="slide">
+    <div class="slide-header">
+      <div>
+        <h1 class="slide-title">实验室模型接入与热切换</h1>
+        <p class="slide-subtitle">作者三步低门槛接入，展示端一键挂载生效</p>
+      </div>
+      <div class="brand-tag">插件化扩展 · Model Plug-in</div>
+    </div>
+
+    <div class="plug-layout">
+      <!-- Left: Author 3 steps -->
+      <div class="column-box">
+        <div class="col-head">
+          <div class="col-title">模型作者 · 3 步接入</div>
+          <div class="col-badge">无需了解系统内部</div>
+        </div>
+
+        <div class="steps-list">
+          <div class="author-step">
+            <div class="step-left">
+              <div class="num-circle">1</div>
+              <div>
+                <div class="step-h">
+                  <span class="step-name">创建模板</span>
+                  <span class="cmd-chip mono">iqagent new</span>
+                </div>
+                <div class="step-p">一键生成标准接入目录与 <span class="mono">manifest.yaml</span></div>
+              </div>
+            </div>
+            <svg class="ico step-icon" width="24" height="24" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+          </div>
+
+          <div class="author-step">
+            <div class="step-left">
+              <div class="num-circle">2</div>
+              <div>
+                <div class="step-h">
+                  <span class="step-name">配置接口</span>
+                  <span class="cmd-chip">推荐远程 HTTP</span>
+                </div>
+                <div class="step-p">对接远程 GPU API 或 Python 函数，零环境依赖冲突</div>
+              </div>
+            </div>
+            <svg class="ico step-icon" width="24" height="24" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
+          </div>
+
+          <div class="author-step">
+            <div class="step-left">
+              <div class="num-circle">3</div>
+              <div>
+                <div class="step-h">
+                  <span class="step-name">自动自查</span>
+                  <span class="cmd-chip mono">iqagent check</span>
+                </div>
+                <div class="step-p">自动验证接口连通性、字段映射、分数换算与输出一致性</div>
+              </div>
+            </div>
+            <svg class="ico step-icon" width="24" height="24" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Connector -->
+      <div class="mid-connector">
+        <div class="mid-pill">自动上架为特色模型</div>
+        <svg width="156" height="24" viewBox="0 0 156 24" fill="none">
+          <line x1="4" y1="12" x2="148" y2="12" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M140 5l9 7-9 7" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- Right: Showcase Hot-swap -->
+      <div class="column-box">
+        <div class="col-head">
+          <div class="col-title">展示端 · 特色模型一键切换</div>
+          <div class="col-badge">多端实时同步</div>
+        </div>
+
+        <div class="cards-stack">
+          <div class="model-card active">
+            <div>
+              <div class="model-title-row">
+                <span class="model-name">曝光评估模型</span>
+                <span class="ver-tag mono">HTTP · v1.0</span>
+              </div>
+              <div class="status-pill status-on">
+                <span class="green-dot"></span>
+                已启用 · 优先使用实验室模型
+              </div>
+              <div class="model-meta">支持单图与局部无损裁剪评估 · 原图直传不压缩</div>
+            </div>
+            <div class="toggle on"><div class="toggle-knob"></div></div>
+          </div>
+
+          <div class="model-card">
+            <div>
+              <div class="model-title-row">
+                <span class="model-name">白平衡评估模型</span>
+                <span class="ver-tag mono">HTTP · v1.0</span>
+              </div>
+              <div class="status-pill status-off">
+                已关闭 · 自动切回多模态基础底座
+              </div>
+              <div class="model-meta">取消挂载后无缝降级，不影响正常对话与报告生成</div>
+            </div>
+            <div class="toggle off"><div class="toggle-knob"></div></div>
+          </div>
+
+          <div class="info-bar">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            <span>挂载状态在桌面客户端、网页版、命令行与 MCP 之间实时共用；同一能力接入新版本时自动平滑接替。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

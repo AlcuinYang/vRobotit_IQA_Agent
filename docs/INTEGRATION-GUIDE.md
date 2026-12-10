@@ -2,6 +2,8 @@
 
 本文写给要把自己的模型接入 IQAgent 的同学。你**不需要**了解 agent 怎么对话、报告怎么写、前端怎么做，只需要告诉框架两件事：**你的模型评的是哪一项能力**，以及**怎么调用它、输出怎么读**。
 
+> **想用 AI 助手快速完成接入？** 直接打开 [AI-INTEGRATION-PROMPT.md](AI-INTEGRATION-PROMPT.md)，把里面的 Prompt 复制给 Claude Code / Cursor / Codex / Antigravity，按提示提供你的模型信息即可自动完成建分支、写配置、自查和生成 PR 说明。
+
 ---
 
 ## 一、推荐接入路径（远程服务器 HTTP API，三步完成）

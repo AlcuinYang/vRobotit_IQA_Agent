@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>IQAgent 系统架构</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .arch-stack {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0;
+    }
+
+    .layer {
+      background: rgba(244, 242, 236, 0.72);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 15px 20px;
+      display: grid;
+      grid-template-columns: 162px 1fr;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .layer-label {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-left: 4px;
+    }
+
+    .layer-name {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .layer-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .layer-content {
+      display: flex;
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .node-card {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .node-card svg {
+      color: var(--text-secondary);
+    }
+
+    .node-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    .node-sub {
+      font-size: 11.8px;
+      color: var(--muted);
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+
+    /* Brain pipeline bar */
+    .brain-bar {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .brain-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .brain-step svg {
+      color: var(--accent);
+    }
+
+    .step-arrow {
+      color: var(--faint);
+      display: flex;
+      align-items: center;
+    }
+
+    .rule-pill {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(79, 70, 229, 0.25);
+      padding: 6px 14px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    /* Bottom layer cards */
+    .engine-card {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .engine-card.primary {
+      border: 1.8px solid var(--accent);
+      background: linear-gradient(135deg, #ffffff 60%, rgba(79, 70, 229, 0.06));
+    }
+
+    .engine-card.region {
+      border: 1.5px solid rgba(13, 148, 136, 0.38);
+      background: linear-gradient(135deg, #ffffff 60%, rgba(13, 148, 136, 0.05));
+    }
+
+    .engine-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .engine-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .engine-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    .tag-indigo {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .tag-gray {
+      color: var(--text-secondary);
+      background: var(--surface-subtle);
+    }
+
+    .tag-teal {
+      color: var(--teal);
+      background: var(--teal-soft);
+    }
+
+    .engine-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    /* Connectors between layers */
+    .connector {
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-left: 180px;
+      position: relative;
+    }
+
+    .connector-triple {
+      height: 32px;
+      padding-left: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="slide">
+    <div class="slide-header">
+      <div>
+        <h1 class="slide-title">IQAgent 系统架构</h1>
+        <p class="slide-subtitle">大模型负责沟通与总结，专业模型与视觉引擎负责客观打分</p>
+      </div>
+      <div class="brand-tag">四层解耦 · System Architecture</div>
+    </div>
+
+    <div class="arch-stack">
+      <!-- Layer 1: Entry Points -->
+      <div class="layer">
+        <div class="layer-label">
+          <div class="layer-name">交互入口</div>
+          <div class="layer-sub">多端共享同一套工具</div>
+        </div>
+        <div class="layer-content">
+          <div class="node-card">
+            <svg class="ico" width="19" height="19" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            <div>
+              <div class="node-title">桌面客户端</div>
+              <div class="node-sub">macOS / Windows 独立窗口</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="19" height="19" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>
+            <div>
+              <div class="node-title">本地网页版</div>
+              <div class="node-sub">Vue 3 · SSE 流式 · 框选与对比</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="19" height="19" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <div>
+              <div class="node-title">命令行工具</div>
+              <div class="node-sub mono">iqagent chat / assess</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="19" height="19" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+            <div>
+              <div class="node-title">外部助手 MCP</div>
+              <div class="node-sub">dsh / Claude Code / Codex</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow 1 -> 2 -->
+      <div class="connector">
+        <svg width="24" height="28" viewBox="0 0 24 28" fill="none">
+          <line x1="12" y1="0" x2="12" y2="23" stroke="#9ca3af" stroke-width="1.8"/>
+          <path d="M7 18l5 6 5-6" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- Layer 2: Brain -->
+      <div class="layer">
+        <div class="layer-label">
+          <div class="layer-name">对话大脑</div>
+          <div class="layer-sub">LLM / 离线演示双模式</div>
+        </div>
+        <div class="layer-content">
+          <div class="brain-bar">
+            <div class="brain-step">
+              <svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              理解口语与意图
+            </div>
+            <div class="step-arrow">
+              <svg width="20" height="12" viewBox="0 0 20 12" fill="none"><path d="M1 6h16M13 2l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="brain-step">
+              <svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+              按需编排 7 个工具
+            </div>
+            <div class="step-arrow">
+              <svg width="20" height="12" viewBox="0 0 20 12" fill="none"><path d="M1 6h16M13 2l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="brain-step">
+              <svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+              流式合成文字报告
+            </div>
+            <div class="step-arrow">
+              <svg width="20" height="12" viewBox="0 0 20 12" fill="none"><path d="M1 6h16M13 2l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="brain-step">
+              <svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              记录留档与一致性核查
+            </div>
+            <div class="rule-pill">不自己拍脑袋打分</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow 2 -> 3 -->
+      <div class="connector">
+        <svg width="24" height="28" viewBox="0 0 24 28" fill="none">
+          <line x1="12" y1="0" x2="12" y2="23" stroke="#9ca3af" stroke-width="1.8"/>
+          <path d="M7 18l5 6 5-6" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- Layer 3: Unified Hub -->
+      <div class="layer">
+        <div class="layer-label">
+          <div class="layer-name">统一能力中心</div>
+          <div class="layer-sub mono">Hub &amp; Router</div>
+        </div>
+        <div class="layer-content">
+          <div class="node-card">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+            <div>
+              <div class="node-title">能力目录与版本记录</div>
+              <div class="node-sub">定义 / 规程 / 实现三方溯源</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+            <div>
+              <div class="node-title">统一 0–100 分制</div>
+              <div class="node-sub">原始分换算与原图适用校验</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+            <div>
+              <div class="node-title">多任务并发与组合降级</div>
+              <div class="node-sub">单图 / 裁剪局部 / 双图自动编排</div>
+            </div>
+          </div>
+          <div class="node-card">
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+            <div>
+              <div class="node-title">SQLite 缓存与断点续跑</div>
+              <div class="node-sub">同图零重复推理 · 批量可恢复</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Branching Arrow 3 -> 4 -->
+      <div class="connector-triple">
+        <svg width="960" height="32" viewBox="0 0 960 32" fill="none">
+          <!-- Center stem -->
+          <line x1="480" y1="0" x2="480" y2="27" stroke="#9ca3af" stroke-width="1.8"/>
+          <path d="M475 22l5 6 5-6" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- Left branch -->
+          <path d="M480 12 H170 Q158 12 158 22 V27" stroke="#6366f1" stroke-width="1.8" fill="none"/>
+          <path d="M153 22l5 6 5-6" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- Right branch -->
+          <path d="M480 12 H790 Q802 12 802 22 V27" stroke="#0d9488" stroke-width="1.8" fill="none"/>
+          <path d="M797 22l5 6 5-6" stroke="#0d9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- Layer 4: Concrete Engines -->
+      <div class="layer">
+        <div class="layer-label">
+          <div class="layer-name">评估模型与引擎</div>
+          <div class="layer-sub">可插拔 · 分级路由</div>
+        </div>
+        <div class="layer-content">
+          <div class="engine-card primary">
+            <div class="engine-head">
+              <div class="engine-title">实验室自研模型</div>
+              <span class="engine-tag tag-indigo">优先使用</span>
+            </div>
+            <div class="engine-desc">论文与项目成果 · 推荐远程 GPU HTTP 接入 · 网页端一键热切换</div>
+          </div>
+
+          <div class="engine-card">
+            <div class="engine-head">
+              <div class="engine-title">多模态通用底座</div>
+              <span class="engine-tag tag-gray">基础兜底</span>
+            </div>
+            <div class="engine-desc">原图像素客观统计 + VLM 合并推理 · 支持 Singleflight 并发防重</div>
+          </div>
+
+          <div class="engine-card region">
+            <div class="engine-head">
+              <div class="engine-title">区域级视觉引擎</div>
+              <span class="engine-tag tag-teal">主动定位</span>
+            </div>
+            <div class="engine-desc">远程 SAM 2.1 像素级语义分割轮廓高亮 + 物理连通域过/欠曝检测</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
