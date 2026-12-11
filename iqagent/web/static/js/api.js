@@ -91,11 +91,11 @@ export function downloadUrl(path) {
  * Stream chat completion via SSE (/api/chat/stream).
  * Calls handlers: onToolCall(ev), onToolResult(ev), onDelta(chunk), onDone(payload), onError(err).
  */
-export async function streamChat(sessionId, message, handlers = {}) {
+export async function streamChat(sessionId, message, handlers = {}, regenerate = false) {
   const res = await fetch("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    body: JSON.stringify({ session_id: sessionId, message, regenerate }),
   });
 
   if (!res.ok || !res.body) {

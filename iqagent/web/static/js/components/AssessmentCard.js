@@ -1,5 +1,5 @@
 // Rich IQA Assessment Card Component (Single / Region / Pair Comparison)
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { imageUrl } from "../api.js";
 import { openImageInspector } from "../store.js";
 
@@ -30,6 +30,7 @@ export default {
     const isPair = computed(() => props.assessment.task === "pair" && Boolean(props.assessment.image_b));
     const isRegions = computed(() => props.assessment.task === "regions" && Array.isArray(props.assessment.regions));
     const isRegion = computed(() => props.assessment.task === "region" && Boolean(props.assessment.region));
+    const showOverlay = ref(true);
 
     const fileNameA = computed(() => cleanFileName(props.assessment.image));
     const fileNameB = computed(() => cleanFileName(props.assessment.image_b));
@@ -58,6 +59,8 @@ export default {
     function openInspect(mode = null) {
       openImageInspector(props.assessment.image, {
         secondImagePath: isPair.value ? props.assessment.image_b : null,
+        overlayImagePath: isRegions.value ? props.assessment.overlay_image : null,
+        showOverlay: isRegions.value ? showOverlay.value : false,
         region: isRegion.value ? props.assessment.region : null,
         mode: mode || (isPair.value ? "split" : "view"),
       });
@@ -81,6 +84,7 @@ export default {
       isPair,
       isRegions,
       isRegion,
+      showOverlay,
       fileNameA,
       fileNameB,
       overall,
@@ -144,14 +148,32 @@ export default {
 
       <!-- Auto-Localized Multi-Region Analysis -->
       <div v-if="isRegions" class="iqa-metrics">
-        <div v-if="assessment.overlay_image" style="margin-bottom: 10px;">
+        <div v-if="assessment.overlay_image" class="region-preview-wrap">
           <img
-            :src="imageUrl(assessment.overlay_image)"
-            alt="区域标注图"
-            style="width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: #111215; cursor: zoom-in;"
+            :src="imageUrl(showOverlay ? assessment.overlay_image : assessment.image)"
+            :alt="showOverlay ? '区域标注图' : '原始图像'"
+            class="region-preview-img"
             title="点击打开画质检视器"
-            @click="openImageInspector(assessment.overlay_image, { mode: 'view' })"
+            @click="openInspect('view')"
           />
+          <button
+            type="button"
+            class="overlay-toggle-btn"
+            :class="{ active: !showOverlay }"
+            :title="showOverlay ? '点击隐藏语义遮罩，查看原图' : '点击恢复显示语义遮罩'"
+            @click.stop="showOverlay = !showOverlay"
+          >
+            <svg v-if="showOverlay" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+              <line x1="1" y1="1" x2="23" y2="23"/>
+            </svg>
+            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <span>{{ showOverlay ? '隐藏遮罩' : '显示遮罩' }}</span>
+          </button>
         </div>
 
         <div v-if="!assessment.regions.length" style="font-size: 13px; color: var(--muted);">

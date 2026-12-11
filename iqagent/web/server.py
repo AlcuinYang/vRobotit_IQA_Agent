@@ -33,6 +33,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -43,11 +44,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
+from .guests import GuestWorkspaces, validate_upload
 from ..agent import Agent
 from ..brains import make_brain
 from ..config import RESOURCE_ROOT, config_file, save_config
 from ..hub import IMAGE_EXTENSIONS, Hub
 from ..report import export_report
+from ..cache import fresh_results
 from ..vlm_skill import extract_image_stats
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -459,7 +462,7 @@ class WebApp:
         return str(resolved_path) in self.hub.known_assessed_images()
 
 
-def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
+def make_handler(app: WebApp, allowed_hosts: Optional[set] = None, guests=None):
     allowed = allowed_hosts or allowed_hosts_for()
 
     class Handler(BaseHTTPRequestHandler):
@@ -477,16 +480,70 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
                 return False
             return True
 
+        def _prepare(self, url):
+            self.app = app
+            if guests is None:
+                return True
+            directory = guests.identify(self.headers.get("Cookie", ""))
+            invite = parse_qs(url.query).get("invite", [""])[0]
+            if url.path == "/" and invite and guests.accepts_invite(invite):
+                self.send_response(303)
+                if directory is None:
+                    token = guests.issue()
+                    self.send_header("Set-Cookie", f"iqagent_guest={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            if directory is None and url.path == "/" and self.command == "GET":
+                body = (WEB_DIR / "guest-entry.html").read_bytes()
+                if invite:
+                    body = body.replace(b"<!--status-->", '<p role="alert">邀请码无效，请核对后重试。</p>'.encode())
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return False
+            if directory is None or url.path in {"/api/settings", "/api/mount", "/api/open-file"}:
+                self.close_connection = True
+                self._send_json({"error": "请使用访客邀请链接。设置与模型管理仅对本机管理员开放。"}, 403)
+                return False
+            self.guest_id = directory.name
+            if url.path.startswith("/api/"):
+                self.app = guests.app_for(directory)
+            return True
+
+        def end_headers(self):
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            if guests:
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+            super().end_headers()
+
         # ---------- GET ----------
 
         def do_GET(self):
             if not self._request_allowed():
+                self.close_connection = True
                 return self._send_json({"error": "只接受来自本机地址的请求"}, 403)
             url = urlparse(self.path)
+            if not self._prepare(url):
+                return
             query = parse_qs(url.query)
             try:
                 if url.path == "/":
-                    self._send_file(INDEX_HTML, "text/html; charset=utf-8")
+                    if guests:
+                        body = INDEX_HTML.read_bytes().replace(b'<html lang="zh-CN">', f'<html lang="zh-CN" data-guest="{self.guest_id}">'.encode())
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    else:
+                        self._send_file(INDEX_HTML, "text/html; charset=utf-8")
                 elif url.path.startswith("/static/"):
                     rel = unquote(url.path[len("/static/"):])
                     target = (STATIC_DIR / rel).resolve()
@@ -497,48 +554,48 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
                         ctype += "; charset=utf-8"
                     self._send_file(target, ctype)
                 elif url.path == "/api/info":
-                    settings = app.hub.settings
+                    settings = self.app.hub.settings
                     self._send_json({
-                        "mode": "offline" if app.offline else "llm",
-                        "model": None if app.offline else settings.llm_model,
-                        "desktop": app.desktop,
+                        "mode": "offline" if self.app.offline else "llm",
+                        "model": None if self.app.offline else settings.llm_model,
+                        "desktop": self.app.desktop,
                         "workspace": str(settings.workspace),
-                        **app.hub.overview(),
+                        **self.app.hub.overview(),
                     })
                 elif url.path == "/api/capabilities":
-                    self._send_json(app.hub.capability_page())
+                    self._send_json(self.app.hub.capability_page())
                 elif url.path == "/api/runs":
                     limit = int(query.get("limit", ["50"])[0] or 50)
-                    self._send_json({"runs": app.hub.list_runs(limit=min(200, max(1, limit)))})
+                    self._send_json({"runs": self.app.hub.list_runs(limit=min(200, max(1, limit)))})
                 elif url.path == "/api/run":
                     aid = query.get("id", [""])[0]
                     if not aid:
                         return self._send_json({"error": "缺少评估编号 id"}, 400)
-                    self._send_json(app.hub.inspect_run(aid))
+                    self._send_json(self.app.hub.inspect_run(aid))
                 elif url.path == "/api/batch":
                     bid = query.get("id", [""])[0]
                     if not bid:
                         return self._send_json({"error": "缺少批次编号 id"}, 400)
-                    self._send_json(app.hub.get_batch_status(bid))
+                    self._send_json(self.app.hub.get_batch_status(bid))
                 elif url.path == "/api/image":
                     raw_path = query.get("path", [""])[0]
                     if not raw_path:
                         return self._send_json({"error": "缺少图片路径"}, 400)
-                    path = app.hub.resolve_path(raw_path)
-                    if not app.is_allowed_image(path):
+                    path = self.app.hub.resolve_path(raw_path)
+                    if not self.app.is_allowed_image(path):
                         return self._send_json({"error": "不允许访问该路径或文件不存在"}, 403)
                     self._send_file(path, mimetypes.guess_type(path.name)[0] or "application/octet-stream")
                 elif url.path == "/api/image-stats":
                     raw_path = query.get("path", [""])[0]
                     if not raw_path:
                         return self._send_json({"error": "缺少图片路径"}, 400)
-                    path = app.hub.resolve_path(raw_path)
-                    if not app.is_allowed_image(path):
+                    path = self.app.hub.resolve_path(raw_path)
+                    if not self.app.is_allowed_image(path):
                         return self._send_json({"error": "不允许访问该路径或文件不存在"}, 403)
                     self._send_json(extract_image_stats(path, include_histogram=True))
                 elif url.path == "/api/download":
                     path = Path(query.get("path", [""])[0]).resolve()
-                    reports = app.hub.settings.reports_dir.resolve()
+                    reports = self.app.hub.settings.reports_dir.resolve()
                     if reports not in path.parents or not path.is_file():
                         return self._send_json({"error": "只能下载导出的报告"}, 404)
                     content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -546,9 +603,11 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
                         content_type += "; charset=utf-8"
                     self._send_file(path, content_type, download_name=path.name)
                 elif url.path == "/api/settings":
-                    self._send_json(app.settings_view())
+                    self._send_json(self.app.settings_view())
                 else:
                     self._send_json({"error": "not found"}, 404)
+            except PermissionError as error:
+                self._send_json({"error": str(error)}, 403)
             except KeyError as error:
                 self._send_json({"error": str(error)}, 404)
             except Exception as error:
@@ -557,30 +616,36 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
         # ---------- POST ----------
 
         def do_POST(self):
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)  # 先读完请求体，拒绝时连接也能正常复用
             if not self._request_allowed():
+                self.close_connection = True
                 return self._send_json({"error": "只接受来自本机地址的请求"}, 403)
             url = urlparse(self.path)
+            if not self._prepare(url):
+                return
             try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 0 or (guests and length > (32 * 1024 * 1024 if url.path == "/api/upload" else 1024 * 1024)):
+                    self.close_connection = True
+                    return self._send_json({"error": "请求过大，单张图片上限为 32 MiB"}, 413)
+                body = self.rfile.read(length)
                 if url.path == "/api/chat":
                     data = json.loads(body or b"{}")
-                    result = app.chat(data.get("session_id") or "default", data.get("message", ""))
+                    result = self.app.chat(data.get("session_id") or "default", data.get("message", ""))
                     self._send_json(result)
                 elif url.path == "/api/chat/stream":
                     data = json.loads(body or b"{}")
-                    self._handle_chat_sse(data.get("session_id") or "default", data.get("message", ""))
+                    self._handle_chat_sse(data.get("session_id") or "default", data.get("message", ""), data.get("regenerate") is True)
                 elif url.path == "/api/session/delete":
                     data = json.loads(body or b"{}")
-                    app.delete_session(data.get("session_id") or "")
+                    self.app.delete_session(data.get("session_id") or "")
                     self._send_json({"ok": True})
                 elif url.path == "/api/mount":
                     data = json.loads(body or b"{}")
-                    app.hub.set_mounted(data["id"], bool(data.get("mounted")))
-                    self._send_json(app.hub.capability_page())
+                    self.app.hub.set_mounted(data["id"], bool(data.get("mounted")))
+                    self._send_json(self.app.hub.capability_page())
                 elif url.path == "/api/batch":
                     data = json.loads(body or b"{}")
-                    status = app.start_batch_async(
+                    status = self.app.start_batch_async(
                         data.get("paths"),
                         data.get("capabilities"),
                         batch_id=data.get("batch_id"),
@@ -590,25 +655,31 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
                     data = json.loads(body or b"{}")
                     aid = data["assessment_id"]
                     report_text = data.get("report_text", "")
-                    assessment = app.hub.record_synthesis(aid, report_text=report_text, source="web_export")
-                    path = export_report(assessment, report_text, app.hub.settings.reports_dir, data.get("format"))
+                    assessment = self.app.hub.record_synthesis(aid, report_text=report_text, source="web_export")
+                    path = export_report(assessment, report_text, self.app.hub.settings.reports_dir, data.get("format"))
                     self._send_json({"path": str(path)})
                 elif url.path == "/api/settings":
                     data = json.loads(body or b"{}")
                     try:
-                        self._send_json(app.apply_settings(data))
+                        self._send_json(self.app.apply_settings(data))
                     except ValueError as error:
                         self._send_json({"error": str(error)}, 400)
                 elif url.path == "/api/open-file":
                     data = json.loads(body or b"{}")
                     try:
-                        app.open_file(data.get("target", "report"), data.get("path", ""))
+                        self.app.open_file(data.get("target", "report"), data.get("path", ""))
                         self._send_json({"ok": True})
                     except PermissionError as error:
                         self._send_json({"error": str(error)}, 403)
                 elif url.path == "/api/upload":
                     filename = unquote(self.headers.get("X-Filename", "image"))
-                    path = app.save_upload(filename, body)
+                    if guests:
+                        try:
+                            suffix = validate_upload(body)
+                        except (OSError, ValueError, SyntaxError) as error:
+                            return self._send_json({"error": str(error)}, 400)
+                        filename = re.sub(r"[^\w.-]", "_", Path(filename).stem)[:100] + suffix
+                    path = self.app.save_upload(filename, body)
                     self._send_json({"path": str(path)})
                 else:
                     self._send_json({"error": "not found"}, 404)
@@ -617,7 +688,7 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
 
         # ---------- SSE 流式响应 ----------
 
-        def _handle_chat_sse(self, session_id: str, message: str) -> None:
+        def _handle_chat_sse(self, session_id: str, message: str, regenerate: bool = False) -> None:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
@@ -638,11 +709,15 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
                 except OSError:
                     client_gone["value"] = True
 
+            token = fresh_results.set({} if regenerate else None)
+            if regenerate:
+                message += "\n[重新执行本次请求；涉及评估时请重新调用评估工具，优先使用本条消息中的图片与区域。]"
             try:
-                app.chat_stream(session_id, message, on_sse=emit, stream_tokens=True)
+                self.app.chat_stream(session_id, message, on_sse=emit, stream_tokens=True)
             except Exception as error:
                 emit("error", {"kind": "error", "error": f"{type(error).__name__}: {error}"})
             finally:
+                fresh_results.reset(token)
                 self.close_connection = True
 
         # ---------- 响应工具 ----------
@@ -668,14 +743,21 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None):
     return Handler
 
 
-def run_server(host: str, port: int, offline: bool) -> int:
+def run_server(host: str, port: int, offline: bool, guest: bool = False) -> int:
     app = WebApp(offline)
-    server = ThreadingHTTPServer((host, port), make_handler(app, allowed_hosts_for(host)))
+    guests = None
+    if guest:
+        invite = os.environ.get("IQAGENT_GUEST_INVITE") or secrets.token_urlsafe(24)
+        guests = GuestWorkspaces(app, invite, os.getenv("IQAGENT_EXTRA_INVITES", "").split())
+    server = ThreadingHTTPServer((host, port), make_handler(app, allowed_hosts_for(host), guests))
     if app.offline and not offline:
         mode = "没有找到 API key，先用离线演示模式；在网页左下角“设置”里填写 key 后切换到大模型"
     else:
         mode = "离线演示模式" if app.offline else f"大脑：{app.hub.settings.llm_model}"
     print(f"IQAgent 网页版已启动（{mode}）：http://{host}:{port}")
+    if guests:
+        from urllib.parse import urlencode
+        print(f"访客邀请链接：http://{host}:{port}/?{urlencode({'invite': guests.invite})}")
     print("按 Ctrl+C 停止。")
     try:
         server.serve_forever()

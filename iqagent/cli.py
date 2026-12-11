@@ -34,6 +34,7 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("web", help="启动本地网页版")
     p.add_argument("--offline", action="store_true", help="不连接大模型，用离线演示大脑")
+    p.add_argument("--guest", action="store_true", help="开启校园网访客模式，显示邀请链接")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
 
@@ -142,7 +143,7 @@ def cmd_chat(args) -> int:
 def cmd_web(args) -> int:
     from .web.server import run_server
 
-    return run_server(args.host, args.port, args.offline)
+    return run_server(args.host, args.port, args.offline, guest=args.guest)
 
 
 def cmd_desktop(args) -> int:

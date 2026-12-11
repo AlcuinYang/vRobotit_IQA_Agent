@@ -406,3 +406,19 @@
   .metric-row { grid-template-columns: 82px 1fr 38px; gap: 10px; }
   .pair-row { grid-template-columns: 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 }
+
+.message-tools, .message-edit > div { display: flex; gap: 6px; margin-top: 4px; }
+.message-edit { width: min(32rem, 100%); }
+.message-edit textarea { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.message-edit > div { justify-content: flex-end; }
+
+.message-icon {
+  display: inline-grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.message-icon:hover, .message-icon:focus-visible { color: var(--text); background: var(--surface-hover); }
+.message-icon:disabled { opacity: .45; cursor: default; }
+.message-icon svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}

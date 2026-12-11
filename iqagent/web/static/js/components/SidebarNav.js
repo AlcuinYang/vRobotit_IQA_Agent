@@ -92,12 +92,13 @@ export default {
       </div>
 
       <div class="sb-foot">
-        <button class="status-pill" :title="state.info.mode === 'offline' ? '离线演示模式，点击去设置里填写 API key' : ('在线模型：' + (state.info.model || '') + '，点击修改设置')" @click="switchView('settings')">
+        <span v-if="state.guest" class="status-pill">访客 · {{ modeLabel }}</span>
+        <button v-else class="status-pill" :title="state.info.mode === 'offline' ? '离线演示模式，点击去设置里填写 API key' : ('在线模型：' + (state.info.model || '') + '，点击修改设置')" @click="switchView('settings')">
           <span class="status-dot" :class="{ offline: isOfflineDot }"></span>
           <span class="status-text">{{ modeLabel }}</span>
         </button>
         <div class="sb-foot-actions">
-        <button class="ghost-btn" :class="{ active: state.activeView === 'settings' }" title="设置" @click="switchView('settings')">
+        <button v-if="!state.guest" class="ghost-btn" :class="{ active: state.activeView === 'settings' }" title="设置" @click="switchView('settings')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>

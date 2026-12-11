@@ -3,12 +3,17 @@
 仅依赖 Python 标准库 sqlite3，使用线程安全锁与 WAL 模式，支持高并发读写。
 """
 
+from contextvars import ContextVar
 import json
 import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+
+# A fresh evaluation shares visual inference only among workers in the same request.
+fresh_results = ContextVar("fresh_results", default=None)
 
 
 class PersistentCache:

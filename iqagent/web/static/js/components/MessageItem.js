@@ -6,6 +6,7 @@ import { renderMarkdown, cleanAssistantProse } from "../markdown.js";
 import { FOLLOWUP_ICONS } from "../icons.js";
 import {
   state,
+  currentSession,
   showToast,
   switchView,
   openTraceDrawer,
@@ -43,10 +44,44 @@ export default {
     const cleanedProse = computed(() => cleanAssistantProse(props.item.text, hasCard.value));
     const renderedHtml = computed(() => renderMarkdown(cleanedProse.value));
 
+    const editing = ref(false);
+    const editText = ref("");
+    const original = computed(() => {
+      if (props.item.role === "user") return props.item;
+      const items = currentSession.value?.items || [];
+      const index = items.indexOf(props.item);
+      return index < 1 ? null : items.slice(0, index).reverse().find(i => i.role === "user");
+    });
+    function resend(text) {
+      if (!original.value || state.busy || !text.trim()) return;
+      editing.value = false;
+      sendMessage(text, () => emit("scroll-bottom"), original.value);
+    }
+    function editMessage() {
+      editText.value = props.item.text;
+      editing.value = true;
+    }
+
     async function copyReport() {
       try {
-        await navigator.clipboard.writeText(cleanedProse.value || props.item.text || "");
-        showToast("已复制报告内容");
+        const text = (props.item.role === "user" ? props.item.text : cleanedProse.value || props.item.text) || "";
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          // 校园网 HTTP 页面没有异步剪贴板 API。
+          const field = document.createElement("textarea");
+          field.value = text;
+          field.style.position = "fixed";
+          field.style.opacity = "0";
+          document.body.appendChild(field);
+          try {
+            field.select();
+            if (!document.execCommand("copy")) throw new Error("copy");
+          } finally {
+            field.remove();
+          }
+        }
+        showToast("已复制");
       } catch {
         showToast("复制失败");
       }
@@ -121,7 +156,7 @@ export default {
       cleanedProse,
       renderedHtml,
       imageUrl,
-      copyReport,
+      copyReport, editing, editText, original, resend, editMessage,
       handleExport,
       handleFollowup,
       followupIcon,
@@ -148,7 +183,24 @@ export default {
       <div v-if="item.region" class="region-pill">
         局部区域：x={{ item.region.x }}, y={{ item.region.y }}, {{ item.region.width }}×{{ item.region.height }}
       </div>
-      <div class="user-bubble">{{ item.text }}</div>
+      <form v-if="editing" class="message-edit" @submit.prevent="resend(editText)">
+        <textarea aria-label="修改指令" v-model="editText" rows="3"></textarea>
+        <div><button type="button" class="message-icon" @click="editing = false" title="取消" aria-label="取消">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+        <button class="message-icon" :disabled="state.busy || !editText.trim()" title="修改并重发" aria-label="修改并重发">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-5 16-4-6-7-2zM11 14l9-10"/></svg>
+        </button></div>
+      </form>
+      <div v-else class="user-bubble">{{ item.text }}</div>
+      <div v-if="!editing" class="message-tools">
+        <button class="message-icon" @click="copyReport" title="复制" aria-label="复制">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2"/></svg>
+        </button>
+        <button class="message-icon" :disabled="state.busy" @click="editMessage" title="修改" aria-label="修改">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20z"/></svg>
+        </button>
+      </div>
     </div>
 
     <!-- Legacy standalone tool item compatibility -->
@@ -220,12 +272,6 @@ export default {
           </button>
         </div>
 
-        <button class="act-icon-btn" @click="copyReport">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-          </svg>
-          <span>复制</span>
-        </button>
 
         <button class="act-icon-btn trace-btn" title="查看这次评估的完整记录" @click="openTraceDrawer(item.assessmentId)">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -240,6 +286,14 @@ export default {
         </span>
       </div>
 
+      <div v-if="!item.streaming" class="message-tools">
+        <button v-if="item.text || item.assessmentId" class="message-icon" @click="copyReport" title="复制" aria-label="复制">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2"/></svg>
+        </button>
+        <button v-if="original" class="message-icon" :disabled="state.busy" @click="resend(original.text)" title="重新生成" aria-label="重新生成">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+        </button>
+      </div>
       <!-- Contextual Follow-up Chips -->
       <div
         v-if="isLatest && !state.busy && !item.streaming && item.suggestions && item.suggestions.length"

@@ -9,7 +9,15 @@ VERSION=$($PY -c "import iqagent; print(iqagent.__version__)")
 ARCH=$(uname -m)
 
 echo "== 安装打包依赖"
-$PY -m pip install -q -e ".[build]"
+if $PY -m pip --version >/dev/null 2>&1; then
+  $PY -m pip install -q -e ".[build]"
+elif command -v uv >/dev/null 2>&1 || [ -x /opt/homebrew/bin/uv ]; then
+  UV=$(command -v uv || echo /opt/homebrew/bin/uv)
+  "$UV" pip install -q --python "$PY" -e ".[build]"
+else
+  echo "错误：.venv 中没有 pip，且未找到 uv。" >&2
+  exit 1
+fi
 
 echo "== 生成图标"
 $PY packaging/make_icon.py >/dev/null

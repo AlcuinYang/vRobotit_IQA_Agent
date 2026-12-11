@@ -12,7 +12,8 @@ import {
   openLocalFile,
 } from "./api.js";
 
-const STORAGE_SESSIONS = "iqagent-sessions";
+const guestId = document.documentElement.dataset.guest;
+const STORAGE_SESSIONS = guestId ? "iqagent-guest-" + guestId : "iqagent-sessions";
 const STORAGE_THEME = "iqagent-theme";
 const STORAGE_SIDEBAR = "iqagent-sidebar";
 
@@ -42,6 +43,7 @@ function makeUuid() {
 }
 
 export const state = reactive({
+  guest: Boolean(guestId),
   theme: localStorage.getItem(STORAGE_THEME) || "light",
   sidebarCollapsed: localStorage.getItem(STORAGE_SIDEBAR) === "0" || window.innerWidth < 820,
   activeView: "chat", // "chat" | "caps" | "traces" | "settings"
@@ -68,6 +70,8 @@ export const state = reactive({
     open: false,
     imagePath: null,
     secondImagePath: null,
+    overlayImagePath: null,
+    showOverlay: true,
     initialRegion: null,
     mode: "view", // "view" | "crop" | "split"
   },
@@ -253,6 +257,8 @@ export function openImageInspector(imagePath, options = {}) {
   if (!imagePath) return;
   state.inspector.imagePath = imagePath;
   state.inspector.secondImagePath = options.secondImagePath || null;
+  state.inspector.overlayImagePath = options.overlayImagePath || null;
+  state.inspector.showOverlay = options.showOverlay !== undefined ? Boolean(options.showOverlay) : Boolean(options.overlayImagePath);
   state.inspector.initialRegion = options.region || null;
   state.inspector.mode = options.mode || (options.secondImagePath ? "split" : "view");
   state.inspector.open = true;
@@ -304,16 +310,17 @@ export function removePendingFile(index) {
   }
 }
 
-export async function sendMessage(overrideText = null, onScrollBottom = null) {
+export async function sendMessage(overrideText = null, onScrollBottom = null, original = null) {
   if (state.busy) return;
   const session = currentSession.value;
   if (!session) return;
 
   const rawInput = overrideText !== null ? String(overrideText).trim() : state.inputText.trim();
-  if (!rawInput && !state.pendingFiles.length && !state.pendingRegion) return;
 
-  const uploadedPaths = state.pendingFiles.map((p) => p.path);
-  const regionSpec = state.pendingRegion;
+
+  const uploadedPaths = original ? (original.uploadedPaths || original.images || []) : state.pendingFiles.map((p) => p.path);
+  const regionSpec = original ? original.region : state.pendingRegion;
+  if (!rawInput && !uploadedPaths.length && !regionSpec) return;
 
   let defaultPrompt = "评估这张图的画质";
   if (uploadedPaths.length === 2) defaultPrompt = "对比这两张图的画质表现";
@@ -335,6 +342,7 @@ export async function sendMessage(overrideText = null, onScrollBottom = null) {
     role: "user",
     text: displayText,
     images,
+    uploadedPaths: [...uploadedPaths],
     region: regionSpec ? { x: regionSpec.x, y: regionSpec.y, width: regionSpec.width, height: regionSpec.height } : null,
   });
 
@@ -355,9 +363,11 @@ export async function sendMessage(overrideText = null, onScrollBottom = null) {
   });
   session.items.push(assistantItem);
 
-  if (overrideText === null) state.inputText = "";
-  state.pendingFiles = [];
-  state.pendingRegion = null;
+  if (!original) {
+    if (overrideText === null) state.inputText = "";
+    state.pendingFiles = [];
+    state.pendingRegion = null;
+  }
   state.busy = true;
   if (onScrollBottom) onScrollBottom();
 
@@ -415,7 +425,7 @@ export async function sendMessage(overrideText = null, onScrollBottom = null) {
           ? `${assistantItem.text}\n\n请求中断：${err.message}`
           : `请求出错：${err.message}`;
       },
-    });
+    }, Boolean(original));
   } catch (err) {
     assistantItem.text = `请求出错：${err.message || err}`;
   } finally {

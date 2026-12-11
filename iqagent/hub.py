@@ -16,6 +16,7 @@
 """
 
 import concurrent.futures
+from contextvars import copy_context
 import csv
 import hashlib
 import json
@@ -31,7 +32,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from PIL import Image
 
-from .cache import PersistentCache
+from .cache import PersistentCache, fresh_results
 from .catalog import Capability, Catalog
 from .config import Settings, load_settings
 from .implementations import (
@@ -590,7 +591,8 @@ class Hub:
             region_items = [score_one(r) for r in proposed]
         else:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                region_items = list(pool.map(score_one, proposed))
+                futures = [pool.submit(copy_context().run, score_one, r) for r in proposed]
+                region_items = [future.result() for future in futures]
 
         if any(item.get("mock") for item in region_items) or any(r.mock for r in full_assessment.results):
             notes.append("部分或全部结果来自 mock 实现，仅用于演示框架，不代表真实模型的判断")
@@ -834,10 +836,12 @@ class Hub:
             return [worker_fn(item) for item in items]
         workers = min(len(items), self.settings.max_workers)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(worker_fn, item) for item in items]
+            futures = [pool.submit(copy_context().run, worker_fn, item) for item in items]
             return [fut.result() for fut in futures]
 
     def _get_cached(self, cache_key: tuple) -> Optional[CapabilityResult]:
+        if fresh_results.get() is not None:
+            return None
         with self._lock:
             if cache_key in self._cache:
                 return CapabilityResult.from_dict(asdict(self._cache[cache_key]))
@@ -1050,7 +1054,9 @@ class Hub:
                 process_one(img)
         else:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                list(pool.map(process_one, pending_images))
+                futures = [pool.submit(copy_context().run, process_one, img) for img in pending_images]
+                for future in futures:
+                    future.result()
 
         ordered_assessments = [assessments_by_path[str(img)] for img in images if str(img) in assessments_by_path]
         csv_path = self._write_batch_csv(ordered_assessments, safe_id)

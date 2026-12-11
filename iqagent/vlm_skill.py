@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageStat
 
-from .cache import PersistentCache
+from .cache import PersistentCache, fresh_results
 from .config import load_settings
 
 # (sha256, model, base_url, 提示词指纹) -> full parsed response dict
@@ -273,19 +273,21 @@ def evaluate_all_attributes(
     sha = _file_sha256(path)
     cache_key = cache_identity(sha, mdl, url)
     disk_key = "|".join(cache_key)
-    disk_cache = PersistentCache(settings.cache_db) if use_cache else None
+    fresh = fresh_results.get()
+    memory_cache = _VLM_CACHE if fresh is None else fresh
+    disk_cache = PersistentCache(settings.cache_db) if use_cache and fresh is None else None
 
     key_lock = _get_inflight_lock(cache_key) if use_cache else threading.Lock()
     with key_lock:
         if use_cache:
             with _CACHE_LOCK:
-                if cache_key in _VLM_CACHE:
-                    return _VLM_CACHE[cache_key]
+                if cache_key in memory_cache:
+                    return memory_cache[cache_key]
             if disk_cache is not None:
                 cached = disk_cache.get("vlm", disk_key)
                 if cached is not None:
                     with _CACHE_LOCK:
-                        _VLM_CACHE[cache_key] = cached
+                        memory_cache[cache_key] = cached
                     return cached
 
         full_stats = extract_image_stats(path, include_histogram=False)
@@ -352,7 +354,7 @@ def evaluate_all_attributes(
 
         if use_cache:
             with _CACHE_LOCK:
-                _VLM_CACHE[cache_key] = parsed
+                memory_cache[cache_key] = parsed
             if disk_cache is not None:
                 disk_cache.set("vlm", disk_key, parsed)
         return parsed

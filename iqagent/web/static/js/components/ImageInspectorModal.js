@@ -41,11 +41,18 @@ export default {
     const roiPx = ref(null); // { x, y, width, height } in original image pixels
 
     const hasPair = computed(() => Boolean(state.inspector.secondImagePath));
+    const hasOverlay = computed(() => Boolean(state.inspector.overlayImagePath));
+    const showOverlay = ref(true);
     const currentStatsPath = computed(() =>
       hasPair.value && activeTarget.value === "b"
         ? state.inspector.secondImagePath
         : state.inspector.imagePath
     );
+    const stageImagePath = computed(() => {
+      if (hasPair.value && activeTarget.value === "b") return state.inspector.secondImagePath;
+      if (hasOverlay.value && showOverlay.value) return state.inspector.overlayImagePath;
+      return state.inspector.imagePath;
+    });
 
     async function loadStats(path) {
       if (!path) return;
@@ -65,6 +72,7 @@ export default {
         if (!isOpen) return;
         activeTarget.value = "a";
         splitPct.value = 50;
+        showOverlay.value = Boolean(state.inspector.overlayImagePath && state.inspector.showOverlay);
         if (state.inspector.mode === "split" && hasPair.value) {
           viewMode.value = "split";
         } else if (state.inspector.mode === "crop") {
@@ -178,6 +186,9 @@ export default {
       imgEl,
       roiPx,
       hasPair,
+      hasOverlay,
+      showOverlay,
+      stageImagePath,
       roiOverlayStyle,
       histSvg,
       imageUrl,
@@ -202,6 +213,15 @@ export default {
           </div>
 
           <div class="insp-modes">
+            <button
+              v-if="hasOverlay && !hasPair"
+              class="mode-tab"
+              :class="{ active: showOverlay }"
+              :title="showOverlay ? '点击隐藏语义遮罩，查看原图' : '点击显示语义遮罩'"
+              @click="showOverlay = !showOverlay"
+            >
+              {{ showOverlay ? '隐藏遮罩' : '显示遮罩' }}
+            </button>
             <button v-if="hasPair" class="mode-tab" :class="{ active: viewMode === 'split' }" @click="viewMode = 'split'">
               A/B 滑块对比
             </button>
@@ -227,13 +247,24 @@ export default {
           <div class="insp-stage" :class="{ 'zoom-100': viewMode === 'zoom100' }" @mousemove="onCropMove">
             <!-- Split Slider Mode -->
             <div v-if="viewMode === 'split' && hasPair" class="split-stage">
-              <img class="split-img-base" :src="imageUrl(state.inspector.secondImagePath)" alt="图B" />
-              <div class="split-top-clip" :style="{ width: splitPct + '%' }">
-                <img class="split-img-base" :src="imageUrl(state.inspector.imagePath)" alt="图A" />
+              <img class="split-img-base" :src="imageUrl(state.inspector.secondImagePath)" alt="图B" draggable="false" />
+              <img
+                class="split-img-top"
+                :src="imageUrl(state.inspector.imagePath)"
+                alt="图A"
+                draggable="false"
+                :style="{ clipPath: 'inset(0 ' + (100 - splitPct) + '% 0 0)' }"
+              />
+              <div class="split-divider" :style="{ left: splitPct + '%' }">
+                <div class="split-handle" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/>
+                  </svg>
+                </div>
               </div>
               <span class="split-label left">图 A ({{ splitPct }}%)</span>
               <span class="split-label right">图 B</span>
-              <input v-model="splitPct" type="range" min="0" max="100" class="split-range" title="拖动滑块对比两图细节" />
+              <input v-model.number="splitPct" type="range" min="0" max="100" class="split-range" title="拖动滑块对比两图细节" />
             </div>
 
             <!-- Single / Zoom / ROI Crop Stage -->
@@ -241,7 +272,7 @@ export default {
               <img
                 ref="imgEl"
                 class="stage-img"
-                :src="imageUrl(hasPair && activeTarget === 'b' ? state.inspector.secondImagePath : state.inspector.imagePath)"
+                :src="imageUrl(stageImagePath)"
                 alt=""
                 draggable="false"
                 @load="onImgLoad"

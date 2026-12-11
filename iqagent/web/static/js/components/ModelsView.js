@@ -15,6 +15,7 @@ export default {
     }
 
     return {
+      state,
       cards,
       capabilities,
       mountedModelCount,
@@ -49,6 +50,7 @@ export default {
                 </div>
               </div>
               <button
+                v-if="!state.guest"
                 class="switch"
                 :class="{ on: c.mounted }"
                 role="switch"

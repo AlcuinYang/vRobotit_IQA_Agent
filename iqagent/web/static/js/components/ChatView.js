@@ -145,7 +145,7 @@ export default {
         <template v-else-if="currentSession">
           <MessageItem
             v-for="(item, idx) in currentSession.items"
-            :key="idx"
+            :key="currentSession.id + idx"
             :item="item"
             :is-latest="idx === currentSession.items.length - 1"
             @request-upload="triggerUpload"
@@ -179,7 +179,7 @@ export default {
             v-model="state.inputText"
             class="composer-input"
             rows="1"
-            placeholder="拖入图片（两张可对比）、粘贴截图或直接输入本地图片路径…"
+            :placeholder="state.guest ? '上传或拖入图片，再输入评估要求…' : '拖入图片（两张可对比）、粘贴截图或直接输入本地图片路径…'"
             @input="autoResize"
             @keydown="onKeydown"
           ></textarea>

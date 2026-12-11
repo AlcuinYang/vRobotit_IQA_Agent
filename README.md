@@ -104,3 +104,25 @@ cp .env.example .env
 | [docs/BRIEFING-MARKET-2026-09.md](docs/BRIEFING-MARKET-2026-09.md) | 竞品调研的汇报材料 |
 | [docs/RELATED-WORK.md](docs/RELATED-WORK.md) | 相关工作精读：AgenticIQA 与 IQA-T1 |
 | [docs/archive/PRD-v1.md](docs/archive/PRD-v1.md) | PRD v1，仅存档 |
+
+## 校园网访客试用
+
+**来访同学**在校园网内使用浏览器打开管理员提供的完整邀请链接，上传自己设备上的图片，输入“评估这张图的画质”。同一条回复下的重新生成按钮可以对原图再评一次。访客无需安装软件或填写密钥。图片、会话和评估记录按浏览器 Cookie 分开；换浏览器、清除 Cookie 或使用新的无痕窗口会获得新的工作区。在线模式会将图片预览发送到管理员配置的模型接口，调用计入管理员账户。请通过可信渠道分享邀请链接。
+
+**自行运行**时，在含本节的完整项目目录安装 Python 3.9+，执行以下命令（macOS / Linux）：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m iqagent web
+```
+
+Windows 可使用 `.venv\Scripts\python.exe` 代替 `.venv/bin/python`。在本机浏览器打开终端显示的地址，进入设置填写自己的 DeepSeek API key、接口 `https://api.deepseek.com` 和模型 `deepseek-flash`。无密钥可使用 `web --offline` 体验演示评分。
+
+**向同学开放**时，在主机上把下面的 IP 替换为其校园网网卡地址，选择空闲端口：
+
+```bash
+.venv/bin/python -m iqagent web --guest --host 10.112.242.164 --port 54126
+```
+
+把终端打印的完整邀请链接发给同学。主机要保持运行，校园网络须能访问该 TCP 端口。此监听器对所有来访者都使用访客权限；管理设置可另启默认的回环监听器。服务默认每次启动生成新邀请，也可由管理员设置环境变量 `IQAGENT_GUEST_INVITE` 保持邀请链接有效。访客身份保存在各自的浏览器；已有访客可在 Cookie 有效期内继续访问。该 HTTP 入口适用于受信校园网络。
