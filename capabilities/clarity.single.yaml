@@ -1,0 +1,15 @@
+id: clarity.single
+name: 清晰度
+object: clarity
+task: single
+version: 1.0.0
+order: 60
+description: 评价整张图像的感知清晰度，结合模糊的类型、程度和空间分布说明结果。
+include_in_general: false
+aliases: [清晰, 清不清楚, 模糊, 哪里糊, 锐度, 失焦, 运动模糊]
+outputs:
+  score: true
+  # 评语通过模型自身核对时一并返回，暂缓发布评语时仍有评分。
+procedure:
+  version: 1.0.0
+  description: 用整图清晰度评价单张原图，按实现登记的量程换算到 0–100，越高越清晰。

@@ -1,0 +1,30 @@
+id: p2r-icanet
+capability: clarity.single
+kind: lab_model
+name: P2R-ICANet
+description: 综合散焦、运动模糊、采样模糊和雾化的四项连续分数评价整图清晰度，提供原尺寸定位和模型核对后的中文评语。
+version: p2r-demo-v3-ea-20261121-clarity2
+author: 吴斑昱
+source: P2R-ICANet 项目
+
+call:
+  type: http
+  url: ${P2R_ICANET_URL}
+  file_field: image
+  headers:
+    Authorization: "Bearer ${P2R_ICANET_TOKEN}"
+  timeout: 960
+
+output:
+  # 服务端把 scoring.py 中 score_clarity(model["continuous"]) 的结果放入 clarity 字段。
+  # 由四类连续清晰度分融合，原始记录保留小数与 clarity.by_type，各类分数越高越清晰。
+  score: clarity.overall
+  score_range: [0, 100]
+  higher_is_better: true
+  explanation: explanation
+  # 原始调用记录还含 commentary_status、透明遮罩 mask_url 和叠加原图 overlay_url。
+  # 模型暂缓发布评语时，explanation 为空，分数和图仍可使用。
+
+applicability:
+  supports_region: false
+  formats: [jpeg, mpo, png, webp, bmp, tiff]

@@ -72,7 +72,7 @@ def test_batch(hub, images):
 def test_mounting(hub, images):
     # 默认挂载：曝光由实验室模型（示例特色模型卡片）来评
     assert hub.choose("exposure.single").id == "lab-exposure-demo"
-    assert {c["id"] for c in hub.capability_page()["cards"]} == {"lab-exposure-demo", "lab-white-balance-demo"}
+    assert {c["id"] for c in hub.capability_page()["cards"]} == {"lab-exposure-demo", "lab-white-balance-demo", "p2r-icanet"}
 
     # 取消挂载：改由基础实现来评，属性本身照常可用
     hub.set_mounted("lab-exposure-demo", False)
@@ -82,3 +82,22 @@ def test_mounting(hub, images):
 
     hub.set_mounted("lab-exposure-demo", True)
     assert hub.unmounted_ids() == []
+
+
+def test_clarity_http_routing(hub, images, monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("P2R_ICANET_URL", "https://example.invalid/clarity")
+    monkeypatch.setenv("P2R_ICANET_TOKEN", "test-token")
+
+    def predict(url, *, files, headers, **kwargs):
+        assert url == "https://example.invalid/clarity"
+        assert headers["Authorization"] == "Bearer test-token"
+        assert files["image"][1].read() == images["dark"].read_bytes()
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"clarity": {"overall": 56.8}, "explanation": ""})
+
+    monkeypatch.setattr(httpx, "post", predict)
+    result = hub.assess(str(images["dark"]), ["清晰度"]).results[0]
+    assert result.implementation == "p2r-icanet"
+    assert result.status == "ok" and result.score == 57

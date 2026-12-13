@@ -32,4 +32,4 @@ include = ["iqagent*"]
 iqagent = ["web/*.html", "web/static/**/*", "web/static/*/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "implementations/p2r_icanet/test_scoring.py"]
