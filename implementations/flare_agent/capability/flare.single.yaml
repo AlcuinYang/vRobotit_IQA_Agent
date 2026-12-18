@@ -1,0 +1,14 @@
+id: flare.single
+name: 眩光定位
+object: flare
+task: single
+version: "0.1.0"
+description: 对单张整图定位配置中指定类型的眩光，并附模型对分割掩膜的审核意见。
+include_in_general: false
+aliases: [眩光, 镜头眩光, 花瓣状眩光, flare]
+outputs:
+  score: false
+  explanation: true
+procedure:
+  version: "0.1.0"
+  description: 运行已配置的眩光分割模型，保留掩膜及模型的审核结论，交付时注明目标配置。

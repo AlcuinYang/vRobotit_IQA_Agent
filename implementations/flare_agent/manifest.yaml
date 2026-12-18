@@ -1,0 +1,22 @@
+id: flare-agent
+capability: flare.single
+kind: lab_model
+name: Flare Agent
+author: Flare Agent 项目组
+source: Flare Agent 项目
+version: "0.1.0"
+description: 用 UFO 粗分割、Qwen3-VL 审核和按需启用的 SAMRefiner 定位指定类型的眩光。接入默认使用 petal_flare 配置。
+mock: false
+call:
+  type: http
+  required_env: [FLARE_AGENT_URL, FLARE_AGENT_TOKEN]
+  url: ${FLARE_AGENT_URL}
+  file_field: image
+  headers:
+    Authorization: "Bearer ${FLARE_AGENT_TOKEN}"
+  timeout: 910
+output:
+  explanation: review_reason
+applicability:
+  supports_region: false
+  formats: [jpeg, png]
