@@ -1,0 +1,166 @@
+schema_version: '1.0'
+model:
+  id: highres-iqa
+  name: 高分辨率IQA
+  integration_version: 1.0.0
+  training_release: 未单独命名，以完整权重SHA-256标识
+  owner: 李志博
+  capabilities:
+  - overall.single
+status:
+  personal_environment: 通过，CPU及授权GPU3
+  default_routing: 通过
+  isolated_routing: 通过
+  integration_team_reproduction: 待验
+  production: 待验
+  service: 临时服务已停止
+  formal_port: 待分配，当前仅回环临时端口
+weights:
+  sha256: 3511de25bdff0c5efd0f1c22ff7ca985f1cf2c04219948b60eb224e7c838d204
+  bytes: 332351823
+  environment_variable: HIGHRES_IQA_WEIGHTS
+  access: 由李志博在个人授权存储中提供；不随接入代码交付，不自动下载评分权重
+code:
+  iqagent_base_commit: b8a56cf21f7d36a70ae186658b6ea9ebab9ef368
+  iqagent_branch: feat/model-highres-iqa
+  model_base_commit: adf42cf6ff1663a9f2354f364284a411d8070a81
+  working_tree_note: 原模型的既有本地改动及未跟踪推理模块保持原样，实际源文件指纹见model-code-sha256.json
+  adapter_relative_to_model_root: iqagent_integration/
+  implementation_relative_to_iqagent_root: implementations/highres_iqa/
+  code_fingerprints: model-code-sha256.json
+  public_adapter_relative_to_iqagent_root: implementations/highres_iqa/model_adapter/
+  adapter_installer: implementations/highres_iqa/install_model_adapter.py
+environments:
+  model_python: 3.10.18
+  model_dependencies: model_adapter/requirements.txt
+  iqagent_python: 3.10.18
+  iqagent_dependencies: iqagent-requirements.lock.txt
+  heavy_dependencies_in_iqagent: false
+  full_snapshots: 原始pip freeze保留在作者个人验收目录，不进入交付包
+machine:
+  location: 作者当前实验室服务器；实际主机与账号详情仅保留在个人记录
+  cpu: Intel Xeon Platinum 8336C
+  cpu_threads: 4
+  gpu: RTX A6000 48GiB
+  allocated_physical_gpu: 3
+  cuda_visible_devices: '3'
+  logical_device: cuda:0
+  cuda_runtime: 12.8，PyTorch构建版本
+  shared_gpu: true
+call:
+  transport: HTTP multipart
+  bind: 127.0.0.1 only
+  predict: POST /predict, field image
+  health: GET /health
+  authentication: Bearer；环境内随机Token至少32字符
+  environment_variables:
+  - MODEL_ROOT
+  - MODEL_PYTHON
+  - HIGHRES_IQA_WEIGHTS
+  - HIGHRES_IQA_STATE_DIR
+  - HIGHRES_IQA_URL
+  - HIGHRES_IQA_TOKEN
+  - CUDA_VISIBLE_DEVICES
+  - IQAGENT_DATA_DIR
+  - IQAGENT_CAPABILITIES_DIR
+  - IQAGENT_IMPLEMENTATIONS_DIR
+  concurrency: 1
+  timeout_seconds: 120
+  startup: 参见模型工程iqagent_integration/README.md；manage.py start，--port 0用于同机临时联调
+  stop: manage.py stop --state-dir "$HIGHRES_IQA_STATE_DIR"；只停止身份匹配的本次进程
+input:
+  formats:
+  - jpeg
+  - png
+  - webp
+  - bmp
+  - tiff
+  single_frame_only: true
+  min_side: 480
+  max_side: 8192
+  max_pixels: 40000000
+  max_multipart_bytes: 20971520
+  supports_region: false
+output:
+  score_field: result.overall_quality
+  score_range_nominal:
+  - 0
+  - 10
+  higher_is_better: true
+  score_formula: 现有推理函数：网络回归输出乘以10；服务不裁剪，IQAgent按现有规则映射为0至100整数
+  bounded_network_output: false
+  explanation: 原函数数字分数复述，无失真原因生成
+  classification: 不输出
+  localization: 不输出，locations为空列表
+internal_dependencies:
+  networks:
+  - 完整评分权重中的三个Swin-T特征分支及回归层
+  additional_saliency_network: false
+  external_apis: []
+  generated_commentary: false
+  disable_commentary: 没有独立生成步骤；仅有原函数分数复述
+  calls_per_single_image: 1
+  internal_feature_branches: 3
+  initialization: 严格加载完整评分权重，禁止为随后被覆盖的骨干初始化参数发起下载
+reproducibility:
+  seed: 2
+  sampling: 保存原始CLI在模型初始化完成后的CPU随机数状态，逐请求复用；不缓存结果
+  parity_tolerance_0_to_10: 1.0e-05
+  reference_results:
+  - validation-cpu.json
+  - validation-gpu3.json
+  images: 模型demo及IQAgent原有示例图片；路径、字节和授权访问由负责人另行提供
+  reference_sample_count: 4
+  raw_logs: 只在负责人个人目录保存，未进入交付
+validation:
+  check: 通过，两次真实调用一致
+  health_and_error_responses: 通过，详见VALIDATION.md
+  record_and_service_audit_correlation: true
+  default_assessment_ids:
+  - 20261218-163317-1b4760
+  - 20261218-163317-3af2f0
+  - 20261218-163317-5c1dc3
+  - 20261218-163318-e43106
+  isolated_assessment_ids:
+  - 20261218-163318-8cafb1
+  - 20261218-163319-0ae1f6
+  - 20261218-163319-dcbaa1
+  - 20261218-163319-f22dcd
+  raw_parity_max_absolute_error: 0.0
+  gpu_startup_ms: 5067.545858211815
+  gpu_model_load_ms: 2162.6692675054073
+  gpu_first_request_rtt_ms: 712.5071128830314
+  gpu_subsequent_rtt_median_ms: 71.68276607990265
+  gpu_subsequent_preprocess_and_inference_median_ms: 58.69613401591778
+  gpu_peak_allocated_bytes: 432514048
+  model_process_cpu_peak_rss_kib: 1679940
+  external_requests: 0
+  tokens: 0
+  cache_hits: 0
+  service_inferences_per_device: 14
+  original_reference_inferences_per_device: 4
+  protocol_tests: 7
+  related_iqagent_tests: 10
+  notes: 4张样图，尺寸不同、共享GPU；不能作为完整精度或吞吐基准
+  framework_suite_tests: 68
+  adapter_contract_and_installation_tests: 4
+delivery:
+  included:
+  - IQAgent实现与公开模型侧薄封装
+  - 安装及启停工具
+  - 模型代码指纹
+  - 依赖锁定文件
+  - 脱敏验收结果与交接说明
+  excluded:
+  - 完整权重
+  - Token及凭据
+  - 个人绝对路径
+  - 样图
+  - 原始日志
+  - 敏感环境快照
+  - 原模型源码快照；由作者既有工程提供
+  git_actions: 本任务分支用于向上游dev提交PR；不合并，不修改正式部署
+remaining:
+- 集成组在已授权同机个人环境中独立复现
+- 正式端口及部署流程由维护者确认
+- 驱动上下文显存、独占GPU性能与完整测试集精度未测
