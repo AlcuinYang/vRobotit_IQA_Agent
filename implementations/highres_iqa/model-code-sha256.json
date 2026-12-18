@@ -1,0 +1,7 @@
+{
+  "overall_iqa/__init__.py": "b957521e58de9caff601b0c4684224cd969f6d8fc7def84e22c52cb837b35d38",
+  "overall_iqa/models.py": "521492615f2f6823a23dd70c7769b86bdd7b51631d424e939c4c16dd79086136",
+  "overall_iqa/overall_iqa_eval.py": "3d3355ba3e4bdc33d467efbc0043961c0a290662f2af775c09c304522eb56576",
+  "models/UIQA.py": "f0cc8421225ac9bbe0fce2f9c3970108b73f17097e75b4d46271cade672489ed",
+  "test_single_image.py": "7ad8cc65094508c9464942a7dff28cec7e1ab5cc40ea506bad8a9f89474174f2"
+}

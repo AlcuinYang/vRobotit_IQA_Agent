@@ -1,0 +1,28 @@
+id: highres-iqa
+capability: overall.single
+kind: lab_model
+name: 高分辨率IQA
+author: 李志博
+source: 高分辨率IQA模型工程
+version: 1.0.0
+description: 结合全局视图、原尺寸网格片段和中心区域评估整图感知质量，返回现有推理函数的分数及分数复述。
+mock: false
+call:
+  type: http
+  url: ${HIGHRES_IQA_URL}
+  file_field: image
+  headers:
+    Authorization: "Bearer ${HIGHRES_IQA_TOKEN}"
+  timeout: 120
+output:
+  score: result.overall_quality
+  # 原函数将网络回归值乘以10；这里声明其名义量程，服务端保留原始值。
+  score_range: [0, 10]
+  higher_is_better: true
+  # 只复述原分数，不提供失真原因、类别、位置或改善建议。
+  explanation: explanation
+applicability:
+  min_side: 480
+  max_side: 8192
+  supports_region: false
+  formats: [jpeg, png, webp, bmp, tiff]

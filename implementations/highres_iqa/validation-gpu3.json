@@ -1,0 +1,194 @@
+{
+  "model": "highres-iqa",
+  "version": "1.0.0",
+  "device": "cuda:0",
+  "allocated_physical_gpu": "3",
+  "samples": [
+    {
+      "sample": "8.jpg",
+      "image_sha256": "a5c439fa8e66234f4d41e2d42499087fccabcd150a638b3883348936c71f763c",
+      "dimensions": [
+        3840,
+        2560
+      ],
+      "reference_raw_score": 0.7129601240158081,
+      "reference_score": 7.129601240158081,
+      "http_score": 7.129601240158081,
+      "absolute_error": 0.0,
+      "normalized_score": 71,
+      "request_id": "435b3370f6b51029",
+      "inference_ms": 605.0588702782989,
+      "rtt_ms": 712.5071128830314,
+      "server_total_ms": 709.8264209926128,
+      "cuda_peak_allocated_bytes": 432514048
+    },
+    {
+      "sample": "normal.jpg",
+      "image_sha256": "a29ce47a44facdbc96de0f163fd7fad88320d858a068c8c9835e1adffdf4297b",
+      "dimensions": [
+        1200,
+        800
+      ],
+      "reference_raw_score": 0.790132462978363,
+      "reference_score": 7.90132462978363,
+      "http_score": 7.90132462978363,
+      "absolute_error": 0.0,
+      "normalized_score": 79,
+      "request_id": "f9759c60c01e949d",
+      "inference_ms": 92.59562473744154,
+      "rtt_ms": 103.73694449663162,
+      "server_total_ms": 101.01407300680876,
+      "cuda_peak_allocated_bytes": 432514048
+    },
+    {
+      "sample": "dark.jpg",
+      "image_sha256": "8b390819fd459f3aab38fa3c90672c7b1d53cf353b8d559982012785d17741e8",
+      "dimensions": [
+        1200,
+        800
+      ],
+      "reference_raw_score": 0.7603707909584045,
+      "reference_score": 7.603707909584045,
+      "http_score": 7.603707909584045,
+      "absolute_error": 0.0,
+      "normalized_score": 76,
+      "request_id": "5de453e257e21564",
+      "inference_ms": 56.86692148447037,
+      "rtt_ms": 71.68276607990265,
+      "server_total_ms": 67.9098516702652,
+      "cuda_peak_allocated_bytes": 432514048
+    },
+    {
+      "sample": "warm.jpg",
+      "image_sha256": "0e4d1f2049283198948f72b3d5138406a69295f9305ddb7850760420205352d1",
+      "dimensions": [
+        1200,
+        800
+      ],
+      "reference_raw_score": 0.7371602058410645,
+      "reference_score": 7.3716020584106445,
+      "http_score": 7.3716020584106445,
+      "absolute_error": 0.0,
+      "normalized_score": 74,
+      "request_id": "5a4e2392b32ae4f5",
+      "inference_ms": 58.69613401591778,
+      "rtt_ms": 68.2172728702426,
+      "server_total_ms": 64.70857467502356,
+      "cuda_peak_allocated_bytes": 432514048
+    }
+  ],
+  "routes": {
+    "default": {
+      "status": "passed",
+      "real_inferences": 4,
+      "assessments": [
+        {
+          "assessment_id": "20261218-163317-1b4760",
+          "sample": "dark.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 76,
+          "request_id": "4b33a4c0c5234ca7"
+        },
+        {
+          "assessment_id": "20261218-163317-3af2f0",
+          "sample": "8.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 71,
+          "request_id": "5369776fa4dace15"
+        },
+        {
+          "assessment_id": "20261218-163317-5c1dc3",
+          "sample": "normal.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 79,
+          "request_id": "e3cc8115a307ed55"
+        },
+        {
+          "assessment_id": "20261218-163318-e43106",
+          "sample": "warm.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 74,
+          "request_id": "95f83848fc56fcb5"
+        }
+      ]
+    },
+    "isolated": {
+      "status": "passed",
+      "real_inferences": 4,
+      "assessments": [
+        {
+          "assessment_id": "20261218-163318-8cafb1",
+          "sample": "8.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 71,
+          "request_id": "e5d6201f8d1dedf1"
+        },
+        {
+          "assessment_id": "20261218-163319-0ae1f6",
+          "sample": "normal.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 79,
+          "request_id": "504789b6f35b931a"
+        },
+        {
+          "assessment_id": "20261218-163319-dcbaa1",
+          "sample": "warm.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 74,
+          "request_id": "4fdad315fbeba357"
+        },
+        {
+          "assessment_id": "20261218-163319-f22dcd",
+          "sample": "dark.jpg",
+          "implementation": "highres-iqa",
+          "status": "ok",
+          "mock": false,
+          "score": 76,
+          "request_id": "f9b0812c5592dd4f"
+        }
+      ]
+    }
+  },
+  "startup_process_ms": 5067.545858211815,
+  "model_load_ms": 2162.6692675054073,
+  "weights_sha256": "3511de25bdff0c5efd0f1c22ff7ca985f1cf2c04219948b60eb224e7c838d204",
+  "http_validation": {
+    "health": 200,
+    "no_auth": 401,
+    "wrong_token": 401,
+    "invalid_image": 400,
+    "wrong_field": 400,
+    "too_small": 422,
+    "oversized": 413
+  },
+  "check": {
+    "status": "passed",
+    "real_inferences": 2
+  },
+  "real_service_inferences": 14,
+  "audit_correlated": true,
+  "cache_hits": 0,
+  "external_requests": 0,
+  "tokens": 0,
+  "gpu_peak_allocated_bytes": 432514048,
+  "cpu_model_process_peak_rss_kib": 1679940,
+  "first_request_rtt_ms": 712.5071128830314,
+  "subsequent_rtt_median_ms": 71.68276607990265,
+  "subsequent_inference_median_ms": 58.69613401591778,
+  "status": "passed",
+  "temporary_service_stopped": true
+}

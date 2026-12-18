@@ -1,0 +1,8 @@
+# Validated model-side inference packages. Do not install into IQAgent.
+torch==2.8.0
+torchvision==0.23.0
+numpy==2.2.6
+Pillow==11.3.0
+# The original reference CLI additionally imports the following packages.
+scipy==1.15.3
+pandas==2.3.2
