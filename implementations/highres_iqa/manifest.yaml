@@ -9,6 +9,7 @@ description: 结合全局视图、原尺寸网格片段和中心区域评估整�
 mock: false
 call:
   type: http
+  required_env: [HIGHRES_IQA_URL, HIGHRES_IQA_TOKEN]
   url: ${HIGHRES_IQA_URL}
   file_field: image
   headers:
@@ -22,6 +23,7 @@ output:
   # 只复述原分数，不提供失真原因、类别、位置或改善建议。
   explanation: explanation
 applicability:
+  fallback_if_unsupported: true
   min_side: 480
   max_side: 8192
   supports_region: false

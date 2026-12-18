@@ -20,6 +20,7 @@ from contextvars import copy_context
 import csv
 import hashlib
 import json
+import os
 import re
 import tempfile
 import threading
@@ -193,7 +194,10 @@ class Hub:
         return [impl for impl in self.implementations if impl.capability == capability_id]
 
     def _available_candidates(self, capability_id: str) -> List[Implementation]:
-        candidates = self.implementations_for(capability_id)
+        candidates = [
+            impl for impl in self.implementations_for(capability_id)
+            if all(os.environ.get(key, "").strip() for key in impl.call.get("required_env", []))
+        ]
         if not (self.settings.vlm_api_key or self.settings.llm_api_key):
             candidates = [impl for impl in candidates if impl.kind != "api_skill"]
         return candidates
@@ -230,6 +234,21 @@ class Hub:
         state = self._read_mount_state() if respect_mounts else {"unmounted": [], "forced": []}
         candidates = self._available_candidates(capability_id)
         return choose_implementation(candidates, state["unmounted"], state["forced"])
+
+    def _choose_for_images(self, cap_id, respect_mounts, images, *, is_region=False):
+        """组合双图时，两张图必须共用一个适用的评分实现。"""
+        state = self._read_mount_state() if respect_mounts else {"unmounted": [], "forced": []}
+        candidates = self._available_candidates(cap_id)
+        while candidates:
+            impl = choose_implementation(candidates, state["unmounted"], state["forced"])
+            if impl is None or not impl.applicability.get("fallback_if_unsupported"):
+                return impl
+            if all(impl.check_applicable(*image, is_region=is_region) is None for image in images):
+                return impl
+            candidates.remove(impl)
+            if not choose_implementation(candidates, state["unmounted"], state["forced"]):
+                return impl  # 保留不适用原因
+        return None
 
     def capability_page(self) -> Dict[str, Any]:
         """网页“特色模型”页的内容：特色模型卡片，以及各项能力目前由谁来评。只给用户看，不给大脑。"""
@@ -744,8 +763,9 @@ class Hub:
         path_b: Path, sha_b: str, w_b: int, h_b: int, fmt_b: str,
         respect_mounts: bool,
     ) -> CapabilityResult:
-        res_a = self._assess_one(cap, path_a, sha_a, w_a, h_a, fmt_a, respect_mounts)
-        res_b = self._assess_one(cap, path_b, sha_b, w_b, h_b, fmt_b, respect_mounts)
+        impl = self._choose_for_images(cap.id, respect_mounts, [(w_a, h_a, fmt_a), (w_b, h_b, fmt_b)])
+        res_a = self._assess_one(cap, path_a, sha_a, w_a, h_a, fmt_a, respect_mounts, selected=impl)
+        res_b = self._assess_one(cap, path_b, sha_b, w_b, h_b, fmt_b, respect_mounts, selected=impl)
 
         pair_cap_id = f"{cap.object}.pair"
         result = CapabilityResult(
@@ -772,7 +792,6 @@ class Hub:
             result.reason = "；".join(reasons)
             return result
 
-        impl = self.choose(cap.id, respect_mounts)
         threshold = (
             impl.notable_diff
             if (impl is not None and impl.notable_diff is not None)
@@ -875,6 +894,7 @@ class Hub:
         *,
         task_input: Optional[TaskInput] = None,
         is_region: bool = False,
+        selected: Optional[Implementation] = None,
     ) -> CapabilityResult:
         result = CapabilityResult(
             capability=cap.id,
@@ -884,7 +904,9 @@ class Hub:
             procedure_version=cap.procedure_version,
         )
 
-        impl = self.choose(cap.id, respect_mounts)
+        impl = selected or self._choose_for_images(
+            cap.id, respect_mounts, [(width, height, image_format)], is_region=is_region
+        )
         if impl is None:
             if self.choose(cap.id, respect_mounts=False) is not None:
                 result.status = NOT_MOUNTED

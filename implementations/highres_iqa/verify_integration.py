@@ -54,7 +54,7 @@ def main():
     })
     service = work / "service"
     manager = model_root / "iqagent_integration/manage.py"
-    model_python = str(args.model_python.resolve(strict=True))
+    model_python = str(args.model_python.absolute())  # Preserve venv symlinks.
     agent_python = str(root / ".venv/bin/python")
 
     def run(command, name, use_env=None):
