@@ -72,7 +72,7 @@ def test_batch(hub, images):
 def test_mounting(hub, images):
     # 默认挂载：曝光由实验室模型（示例特色模型卡片）来评
     assert hub.choose("exposure.single").id == "lab-exposure-demo"
-    assert {c["id"] for c in hub.capability_page()["cards"]} == {"lab-exposure-demo", "lab-white-balance-demo", "p2r-icanet"}
+    assert {c["id"] for c in hub.capability_page()["cards"]} == {"lab-exposure-demo", "lab-white-balance-demo", "p2r-icanet", "highres-iqa"}
 
     # 取消挂载：改由基础实现来评，属性本身照常可用
     hub.set_mounted("lab-exposure-demo", False)
@@ -101,3 +101,35 @@ def test_clarity_http_routing(hub, images, monkeypatch):
     result = hub.assess(str(images["dark"]), ["清晰度"]).results[0]
     assert result.implementation == "p2r-icanet"
     assert result.status == "ok" and result.score == 57
+
+
+def test_highres_selection(hub, images, monkeypatch, tmp_path):
+    import httpx
+    from PIL import Image
+
+    cap = "overall.single"
+    assert hub.choose(cap).id == "mock-overall"
+    hub.settings.vlm_api_key = "dummy"
+    assert hub.choose(cap).id == "vlm-overall"
+    monkeypatch.setenv("HIGHRES_IQA_URL", "http://example.invalid/predict")
+    assert hub.choose(cap).id == "vlm-overall"
+    monkeypatch.setenv("HIGHRES_IQA_TOKEN", "test")
+    assert hub.choose(cap).id == "highres-iqa"
+    assert hub._choose_for_images(cap, True, [(640, 480, "PNG")], is_region=True).id == "vlm-overall"
+    hub.settings.vlm_api_key = ""
+    big = tmp_path / "large.png"
+    Image.new("RGB", (640, 480)).save(big)
+    calls = []
+
+    def predict(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"result": {"overall_quality": 7.1}, "explanation": "7.1"})
+
+    monkeypatch.setattr(httpx, "post", predict)
+    small = str(images["dark"])
+    pair = hub.compare(str(big), small, [cap]).results[0]
+    assert pair.status == "ok" and pair.implementation == "mock-overall" and not calls
+    assert hub.assess(small, [cap]).results[0].implementation == "mock-overall"
+    result = hub.assess(str(big), [cap]).results[0]
+    assert result.score == 71 and result.implementation == "highres-iqa" and len(calls) == 1

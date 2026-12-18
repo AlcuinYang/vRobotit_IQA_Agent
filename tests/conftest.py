@@ -28,19 +28,12 @@ def images(tmp_path):
 
 
 @pytest.fixture
-def settings(tmp_path):
+def settings(tmp_path, monkeypatch):
     """使用仓库里的能力目录，实现目录复制一份（测试可以往里加实现），数据写到临时目录。"""
     implementations = tmp_path / "implementations"
     shutil.copytree(REPO_ROOT / "implementations", implementations)
-    # Framework unit tests exercise the built-in registry without depending on
-    # each author's external model service. P2R has dedicated mocked HTTP tests
-    # below; other real lab adapters run their own integration acceptance tests.
-    for manifest in implementations.glob("*/manifest.yaml"):
-        registration = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
-        if (registration.get("kind") == "lab_model"
-                and not registration.get("mock", False)
-                and registration.get("id") != "p2r-icanet"):
-            shutil.rmtree(manifest.parent)
+    monkeypatch.delenv("HIGHRES_IQA_URL", raising=False)
+    monkeypatch.delenv("HIGHRES_IQA_TOKEN", raising=False)
     data = tmp_path / "data"
     return Settings(
         capabilities_dir=REPO_ROOT / "capabilities",
@@ -83,7 +76,6 @@ def serve_http():
 @pytest.fixture
 def register_implementation(settings):
     """在隔离目录注册一个最小测试模型。"""
-    import yaml
 
     def register(model_id, capability, source=None, *, call=None, output=None, applicability=None):
         folder = settings.implementations_dir / model_id
