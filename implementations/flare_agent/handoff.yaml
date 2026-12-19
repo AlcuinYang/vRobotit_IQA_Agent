@@ -1,0 +1,45 @@
+model:
+  id: flare-agent
+  name: Flare Agent
+  version: "0.1.0"
+  owner: Flare Agent 项目组
+  capability: flare.single
+  profile: petal_flare
+  source_version: 服务器上的 Flare Agent 0.1.0 工程快照
+  flare_python_sources_sha256: 2ec1832b3a6ca7b117e59dde97da0d4a1a00f92bf05b7cd47b76cb466018cc70
+  ufo_base_revision: 6976de9b3b84
+  ufo_checkout: 验收采用服务器工作副本，其中包含原有本地源文件修改
+weights:
+  ufo: UFO LLaVA 1.5 7B，petal_flare 配置，iter_19000.pth
+  review: Qwen/Qwen3-VL-8B-Instruct
+  refinement: sam_vit_h_4b8939.pth
+  access: 由模型负责人在实验室授权存储提供
+runtime:
+  ufo: Python 3.11.15，PyTorch 2.1.0+cu121，MMCV 2.1.0，MMDetection 3.3.0，Transformers 4.37.2
+  flare: Python 3.10.20，PyTorch 2.5.1+cu121，Transformers 5.4.0，Accelerate 1.13.0
+  adapter: 复用 Flare 环境的 Python 和 Pillow 12.1.1
+  iqagent: 独立 Python 3.13.9 环境，安装 IQAgent dev 的 pyproject.toml 依赖
+  external_image_requests: 本机 Transformers 配置，无需外部图像请求
+  native_options: 原生 API 支持 run_qwen 和 run_sam，IQAgent 适配沿用完整流程的默认设置
+  sampling: 专用原生 API 按图像 SHA-256 设置本次 Qwen 随机种子，保留原采样配置
+interface:
+  guide: README.md
+  server: model_adapter/server.py
+  native_api: model_adapter/native_api.py
+  manifest: manifest.yaml
+  capability_draft: capability/flare.single.yaml
+  client_env: [FLARE_AGENT_URL, FLARE_AGENT_TOKEN]
+  input: 单个整图 JPEG 或 PNG
+  output: UFO 粗分割边界框、最终 PNG 掩膜、Qwen 掩膜审核结论和原因
+validation:
+  personal_integration: 通过
+  check: 同图重复调用输出一致，退出码 0
+  sample_count: 3
+  image_size: [1920, 1080]
+  native_api_seconds: [197.537, 15.954, 124.796]
+  iqagent_call_seconds: [13.429, 16.001, 105.682]
+  comparison: 三张样图的边界框、掩膜字节、结论及审核原文均与同配置原生调用一致
+  refinement_rounds: [0, 0, 5]
+  default_routing: 个人临时能力目录中命中，本次能力草案待正式注册
+  independent_reproduction: 待验
+  production: 待验
