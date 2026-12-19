@@ -175,7 +175,7 @@ class FlareHandler(BaseHTTPRequestHandler):
     def predict(self, image, suffix):
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="flare-") as scratch:
-            root = Path(scratch)
+            root = Path(scratch).resolve(strict=True)
             path = root / ("input" + suffix)
             path.write_bytes(image)
             result = native_json(
