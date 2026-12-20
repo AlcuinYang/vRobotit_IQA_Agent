@@ -1,0 +1,67 @@
+owner: AerospaceLin
+implementation: pieanet2
+version: k8-j2-iid-v1
+agent_base_commit: c51b0b4cdbecd7f8b611c8ecb4b463a20a793812
+capability: exposure-pixel.single
+capability_status: draft
+model_bundle:
+  access: 由模型负责人通过授权渠道交付
+  archive_sha256: f80ba9cc2f9af9a41be718e6413a731d483b2e150b436d79676ae4f42c147fa8
+  checkpoints:
+    pieanet2_k8_j2: 468020027fb9e6fd6b46dd21f63e85081430616f66ecb43108f2a85d397992f4
+    iid_v1: daeeb1e9aa9bcd65a3357e22c54344099fb9adb852541b89d06926db3a518001
+    fastsam_s: c9f78716a81c7aff0d608ccc73e1b82ab3aaad86005049f6a92106a0be6d0844
+dependencies:
+  python: 3.9.25
+  cuda_runtime: '11.8'
+  torch: 2.5.0+cu118
+  torchvision: 0.20.0+cu118
+  additional: requirements-model.txt
+  bundled_networks: [IID v1, FastSAM ZEP, P-IEANet2]
+  external_api_or_generated_commentary: none
+service:
+  start: serve.sh
+  stop: 向本次启动的服务发送中断信号
+  startup_env: [PIEANET2_ROOT, PIEANET2_PYTHON, PIEANET2_GPU, PIEANET2_TOKEN, PIEANET2_PORT]
+  client_env: [PIEANET2_URL, PIEANET2_TOKEN]
+  bind: loopback
+  concurrency: 1
+verification:
+  original_gpu: NVIDIA GeForce RTX 4090
+  integration_gpu: NVIDIA RTX A6000
+  validation_samples: 3
+  dimensions: [256, 256]
+  health_http: 200
+  unauthorized_http: 401
+  invalid_image_http: 422
+  oversized_http: 413
+  check_repeat: passed
+  raw_repeat_match: true
+  model_hit: pieanet2
+  status: ok
+  mock: false
+  matching_same_gpu_max_abs_residual_error: 0
+  matching_same_gpu_zep_masks: exact
+  original_cross_gpu_max_abs_residual_error: 0.01660365
+  original_cross_gpu_zep_masks: exact
+  reference_rgb_residual_means: [0.487268, 0.093005, -0.338440]
+  reference_zep_pixel_counts:
+    - [65536, 0, 0]
+    - [21821, 42652, 1063]
+    - [0, 0, 65536]
+  native_score_or_direction: none
+  original_target_cli_seconds: [11.15, 11.18, 10.85]
+  startup_seconds: 7.758
+  first_http_round_trip_seconds: 2.429
+  warm_http_round_trip_seconds: 0.893
+  warm_server_inference_seconds_range: [0.858, 0.955]
+  pytorch_peak_allocated_mib: 722
+  pytorch_peak_reserved_mib: 822
+  external_requests: 未采集网络遥测
+  api_tokens: 不适用
+  acceptance_cache: 新评估目录逐图首次调用
+status:
+  personal_environment: passed
+  standard_exposure_route: 未命中，本次使用独立草案能力
+  independent_reproduction: pending
+  production_deployment: pending

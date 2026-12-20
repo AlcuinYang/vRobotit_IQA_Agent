@@ -1,0 +1,13 @@
+id: exposure-pixel.single
+name: 像素级曝光
+object: exposure-pixel
+task: single
+version: 0.1.0
+description: 输出单张图像的像素级有符号曝光残差及曝光分区
+include_in_general: false
+aliases: [像素级曝光, 曝光残差]
+outputs:
+  score: false
+procedure:
+  version: 0.1.0
+  description: 按原始模型坐标和符号保留 RGB 残差与 ZEP 分区
