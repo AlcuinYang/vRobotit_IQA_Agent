@@ -1,0 +1,21 @@
+id: pieanet2
+capability: exposure-pixel.single
+kind: lab_model
+name: P-IEANet2
+author: AerospaceLin
+version: k8-j2-iid-v1
+source: Seeing Through Albedo Beyond Global Smooth
+description: 基于本征分解与区域引导展开，输出像素级有符号曝光残差和曝光分区。
+call:
+  type: http
+  url: ${PIEANET2_URL}
+  file_field: image
+  headers:
+    Authorization: "Bearer ${PIEANET2_TOKEN}"
+  timeout: 60
+output:
+  score: null
+  direction: null
+applicability:
+  supports_region: false
+  formats: [jpeg, png, webp, bmp, tiff]
