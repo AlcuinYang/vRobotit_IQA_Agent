@@ -1,0 +1,37 @@
+# 每个可独立运行的推理单元填一份，可覆盖多个能力。未知留 null 并列入 missing。
+# 复制到 implementations/<目录>/handoff.yaml 或随交接包提供。用于人工交接，当前程序不读取。
+# 只填获准共享的资源编号或相对路径。密钥、内部地址、个人目录、权重、原图不要提交 Git。
+model_id: null
+owner: null
+version: null
+capabilities: []  # 每项写能力、原始字段、量程、方向、适用范围、失败标记
+delivery: null  # source / executable / api_only
+access_and_license: null  # 能否复制、修改、部署、转交甲方，限制写明
+source_revision: null  # 项目编号及 commit 或归档哈希
+artifacts: []  # 每个权重、配置、词表写资源编号、版本、SHA256、获取方式
+runtime:
+  os_arch: null
+  python: null
+  framework_build: null
+  driver_gpu: null
+  cuda_runtime_toolkit_cudnn: null
+  native_ops_and_system_libs: []
+  inference_dependency_file: null  # 最小推理依赖
+  working_lock_or_image_digest: null  # 可复现环境快照，清除私有源凭据
+  install_command: null
+  load_and_predict_command: null  # 从干净环境到指定样例输出
+  required_env_names: []
+  network_or_other_services: []  # 含隐含下载、VLM、评语生成等
+pipeline:
+  input: null  # 格式、色彩空间、方向、位深、分辨率、裁剪/缩放、归一化
+  stages: []  # 按顺序列解码、检测、主干、任务头、后处理、评语；注明权重标识及可否跳过
+  output: null  # 原始 JSON、分项、坐标系、掩码、可选字段
+  precision_batch_concurrency: null
+verification:
+  samples_and_expected_outputs: null  # 授权样例及原始输出，含异常与边界
+  tolerance_and_seed: null  # 分数容差、类别一致性、掩码指标、随机性
+  reference_hardware_and_workload: null
+  cold_start_and_warm_latency_ms: null
+  resident_and_peak_vram_mib: null
+  known_failures: []
+missing: []

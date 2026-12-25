@@ -1,8 +1,10 @@
 // Sidebar Navigation Component
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import {
   state,
   currentSession,
+  currentScenario,
+  selectScenario,
   mountedModelCount,
   switchView,
   createNewSession,
@@ -27,6 +29,9 @@ export default {
     return {
       state,
       currentSession,
+      currentScenario,
+      selectScenario,
+      scenariosOpen: ref(false),
       mountedModelCount,
       modeLabel,
       isOfflineDot,
@@ -58,6 +63,25 @@ export default {
       </button>
 
       <nav class="sb-nav">
+        <template v-if="state.info.scenarios?.length">
+          <button class="nav-item" :aria-expanded="scenariosOpen" @click="scenariosOpen = !scenariosOpen">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>
+            </svg>
+            <span>评测场景</span>
+            <svg class="scenario-arrow" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path :d="scenariosOpen ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'"/>
+            </svg>
+          </button>
+          <template v-if="scenariosOpen">
+            <button v-for="s in state.info.scenarios" :key="s.id" class="nav-item scenario-choice"
+              :class="{ active: currentScenario?.id === s.id }" :aria-pressed="currentScenario?.id === s.id"
+              :title="s.unavailable || s.hint" @click="selectScenario(s.id)">
+              <span>{{ s.label }}</span>
+              <span v-if="s.unavailable" class="nav-badge muted">未接入</span>
+            </button>
+          </template>
+        </template>
         <button class="nav-item" :class="{ active: state.activeView === 'caps' }" @click="switchView('caps')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><path d="M16.5 13.5v6M13.5 16.5h6"/>

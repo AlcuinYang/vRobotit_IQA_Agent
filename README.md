@@ -2,7 +2,7 @@
 
 IQAgent 是一个承载实验室图像质量评价（IQA）能力的框架。它把实验室过往项目和已发表论文中的模型集中到一个平台上，通过对话调用这些模型，用于对外交流时展示，并最终面向工业场景的评测需求。
 
-当前状态：基础框架已搭好。配置了 API key 时，各项属性由多模态 API 基础实现评估；没有 key 或离线时用 mock。实验室模型还在等待成员接入（目前的特色模型卡片是演示用的 mock）。
+当前状态：基础框架已搭好。配置了 API key 时，各项属性由多模态 API 基础实现评估；没有 key 或离线时用 mock。清晰度已接入 P2R-ICANet HTTP 适配器，需配置服务并点名调用。另有演示用的 mock 卡片。
 
 ## 定位
 
@@ -69,7 +69,7 @@ cp .env.example .env
 
 ## 接入能力
 
-实验室成员把自己的模型接进来，只需要三步：`iqagent new` → 填写接入文件 → `iqagent check`。详见 [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md)。
+实验室成员先填写 [模型交接表](docs/MODEL-HANDOFF.yaml)，由集成组按 [融合试点](docs/MODEL-FUSION.md) 复现和合并环境。已有服务可先联调，步骤为 `iqagent new` → 填写接入文件 → `iqagent check`。详见 [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md)。
 
 ## 目录
 

@@ -1,3 +1,4 @@
+import ScenarioReview from "./ScenarioReview.js";
 // Single Chat Message Item Component
 import { ref, computed } from "vue";
 import AssessmentCard from "./AssessmentCard.js";
@@ -24,7 +25,7 @@ const FORMATS = [
 
 export default {
   name: "MessageItem",
-  components: { AssessmentCard },
+  components: { AssessmentCard, ScenarioReview },
   props: {
     item: { type: Object, required: true },
     isLatest: { type: Boolean, default: false },
@@ -237,6 +238,8 @@ export default {
 
       <!-- Structured IQA Card -->
       <AssessmentCard v-if="hasCard" :assessment="item.assessment" />
+
+      <ScenarioReview v-if="item.review" :review="item.review" />
 
       <!-- Waiting indicator before first token arrives -->
       <div v-if="item.streaming && !cleanedProse" class="thinking">

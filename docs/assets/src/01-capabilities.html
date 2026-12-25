@@ -68,22 +68,44 @@
       background: var(--border);
     }
 
-    /* 5 Evaluation Dimensions */
+    /* 6 Evaluation Dimensions */
     .dims-grid {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 12px;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
     }
 
     .dim-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 15px 14px 14px;
+      padding: 14px 11px 13px;
       box-shadow: var(--shadow-xs);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
+    }
+
+    .dim-card.lab-ready {
+      border-color: rgba(16, 185, 129, 0.42);
+      background: linear-gradient(135deg, #ffffff 65%, rgba(16, 185, 129, 0.05));
+    }
+
+    .dim-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .lab-badge {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--good);
+      background: var(--good-soft);
+      padding: 2px 6px;
+      border-radius: 99px;
+      white-space: nowrap;
     }
 
     .dim-icon {
@@ -286,7 +308,7 @@
         <div class="panel-header">
           <div class="pill-primary">
             <span class="dot"></span>
-            当前已支持 · 5 大评价维度 × 4 种任务形式
+            当前已支持 · 6 大评价维度 × 4 种任务形式
           </div>
           <span style="font-size:12.5px;color:var(--muted);font-weight:500;">统一 0–100 分制 · 客观指标与解读结合</span>
         </div>
@@ -328,7 +350,17 @@
                 <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>
               </div>
               <div class="dim-title">色彩</div>
-              <div class="dim-desc">鲜明度与饱和度分数</div>
+              <div class="dim-desc">鲜明度与饱和度</div>
+            </div>
+            <div class="dim-card lab-ready">
+              <div class="dim-top">
+                <div class="dim-icon" style="background:var(--good-soft);color:var(--good);">
+                  <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                </div>
+                <span class="lab-badge">已接论文</span>
+              </div>
+              <div class="dim-title">清晰度</div>
+              <div class="dim-desc">P2R-ICANet 接入</div>
             </div>
           </div>
         </div>
@@ -406,10 +438,10 @@
         <div class="road-group">
           <div class="road-label">更多评价内容</div>
           <div class="road-item">
-            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg class="ico" width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18"/><path d="M8 12h8"/></svg>
             <div>
-              <div class="road-item-title">清晰度与锐度</div>
-              <div class="road-item-sub">对焦准确度、运动模糊与解析力</div>
+              <div class="road-item-title">通透度评估</div>
+              <div class="road-item-sub">明暗分离度、色彩纯净度与区域层次</div>
             </div>
           </div>
           <div class="road-item">

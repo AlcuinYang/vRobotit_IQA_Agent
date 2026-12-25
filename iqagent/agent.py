@@ -5,11 +5,13 @@ dsh 等外部框架自带对话循环，用不到本文件；本文件给内置�
 
 import json
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from .brains import Brain
+from .brains import Brain, OfflineBrain
+from .scenarios import route_turn, scenario_error
 from .hub import Hub
 from .instructions import build_instructions
+from .intent import TaskSpec, parse_intent
 from .tools import TOOLS, call_tool
 
 # 一轮对话里最多调用几次大脑，防止大脑反复调用工具停不下来
@@ -38,27 +40,57 @@ class Agent:
         else:
             self.messages = [system_msg]
         self.tool_schemas = [tool.openai_schema() for tool in TOOLS]
+        self.last_task_spec: Optional[TaskSpec] = None
 
-    def ask(self, user_text: str) -> str:
+    def understand_intent(
+        self,
+        user_text: str,
+        *,
+        image_paths: Optional[Sequence[str]] = None,
+        region: Optional[Dict[str, Any]] = None,
+    ) -> TaskSpec:
+        """运行三步需求理解流水线，返回结构化 TaskSpec 并记录到 last_task_spec。"""
+        spec = parse_intent(
+            user_text,
+            self.hub.catalog,
+            brain=self.brain,
+            image_paths=image_paths,
+            region=region,
+            messages=self.messages,
+        )
+        self.last_task_spec = spec
+        return spec
+
+    def ask(self, user_text: str, *, scenario_id: Optional[str] = None) -> str:
         """同步处理用户的一句话，返回大脑的最终回复。"""
-        return self.ask_stream(user_text, stream_tokens=False)
+        return self.ask_stream(user_text, stream_tokens=False, scenario_id=scenario_id)
 
-    def ask_stream(self, user_text: str, *, stream_tokens: bool = True) -> str:
+    def ask_stream(self, user_text: str, *, stream_tokens: bool = True, scenario_id: Optional[str] = None) -> str:
         """处理用户的一句话（支持通过 on_event('text_delta', {'delta': ...}) 流式推送 token），
         并在生成评估报告后自动把大脑合成结果写回 data/runs/<assessment_id>.json（F16）。
         """
         started = time.monotonic()
         self.messages.append({"role": "user", "content": user_text})
+        error = scenario_error(scenario_id)
+        if error:
+            self.messages.append({"role": "assistant", "content": error})
+            if stream_tokens:
+                self._emit("text_delta", {"delta": error})
+            return error
+        brain = self.brain
+        if scenario_id and type(brain) is OfflineBrain:
+            brain = OfflineBrain(brain.catalog, scenario_id=scenario_id)
         touched_assessment_ids: List[str] = []
 
         def handle_delta(chunk: str) -> None:
             self._emit("text_delta", {"delta": chunk})
 
         for _ in range(MAX_STEPS):
+            messages, tools = route_turn(scenario_id, self.messages, self.tool_schemas)
             if stream_tokens:
-                reply = self.brain.complete_stream(self.messages, self.tool_schemas, on_text_delta=handle_delta)
+                reply = brain.complete_stream(messages, tools, on_text_delta=handle_delta)
             else:
-                reply = self.brain.complete(self.messages, self.tool_schemas)
+                reply = brain.complete(messages, tools)
             self.messages.append(reply)
             tool_calls = reply.get("tool_calls") or []
             if not tool_calls:

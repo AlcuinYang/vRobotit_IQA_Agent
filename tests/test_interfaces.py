@@ -228,21 +228,16 @@ def test_online_model_mount_and_fallback(settings, images, fake_vlm, register_im
         assert result.status == "ok", result.reason
         return result
 
-    mock_card = card(mock_id)
-    assert mock_card["mock"] is True and mock_card["mounted"] is False
-    assert mock_card["overridden_by"] == hub.choose("exposure.single").name
+    assert not any(c["mock"] for c in hub.capability_page()["cards"])
+    hub.mounts_file.parent.mkdir(parents=True, exist_ok=True)
+    hub.mounts_file.write_text(json.dumps({"forced": [mock_id, "lab-white-balance-demo"]}))
+    for mid in (mock_id, "lab-white-balance-demo"):
+        with pytest.raises(ValueError, match="在线模式"):
+            hub.set_mounted(mid, True)
     assert assess("曝光").implementation == "vlm-exposure"
-
-    hub.set_mounted(mock_id, True)
-    assert mock_id in json.loads(hub.mounts_file.read_text(encoding="utf-8"))["forced"]
-    assert card(mock_id)["mounted"] is True
-    result = assess("曝光")
-    assert result.implementation == mock_id and result.mock is True
-
+    assert assess("白平衡").implementation == "vlm-white-balance"
     hub.set_mounted(mock_id, False)
-    assert mock_id not in json.loads(hub.mounts_file.read_text(encoding="utf-8")).get("forced", [])
-    assert card(mock_id)["mounted"] is False
-    assert assess("曝光").implementation == "vlm-exposure"
+    assert mock_id not in json.loads(hub.mounts_file.read_text()).get("forced", [])
 
     assert card("lab-color")["mounted"] is True and card("lab-color")["mock"] is False
     result = assess("色彩")
@@ -251,3 +246,22 @@ def test_online_model_mount_and_fallback(settings, images, fake_vlm, register_im
     assert card("lab-color")["mounted"] is False
     assert assess("色彩").implementation == "vlm-color"
     assert len(fake_vlm) == 1
+
+def test_online_missing_or_failed_real_model_never_uses_mock(settings, images, monkeypatch):
+    settings.vlm_api_key = "test"
+    from iqagent.hub import Implementation
+
+    def fail_locally(*args, **kwargs):
+        raise RuntimeError("local test failure")
+
+    monkeypatch.setattr(Implementation, "run", fail_locally)
+    monkeypatch.setattr(Implementation, "run_task", fail_locally)
+    hub = Hub(settings)
+    result = hub.assess(str(images["warm"]), ["曝光"]).results[0]
+    assert "local test failure" in result.reason
+    assert result.status == "failed" and result.score is None and not result.mock
+    hub.implementations = [i for i in hub.implementations if i.mock]
+    assert hub.choose("exposure.single", respect_mounts=False) is None
+    assert hub.choose("white_balance.single") is None
+    hub.go_offline()
+    assert hub.choose("exposure.single").mock

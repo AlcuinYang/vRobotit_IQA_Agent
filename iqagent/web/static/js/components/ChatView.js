@@ -5,6 +5,8 @@ import { imageUrl } from "../api.js";
 import {
   state,
   currentSession,
+  currentScenario,
+  selectScenario,
   handleFileUpload,
   removePendingFile,
   openImageInspector,
@@ -48,8 +50,13 @@ export default {
     const textareaEl = ref(null);
 
     const isEmpty = computed(() => !currentSession.value || currentSession.value.items.length === 0);
+    const placeholder = computed(() => {
+      if (currentScenario.value?.unavailable) return "取消场景后可继续自由对话…";
+      if (currentScenario.value) return currentScenario.value.hint;
+      return state.guest ? "上传或拖入图片，再输入评估要求…" : "拖入图片（两张可对比）、粘贴截图或直接输入本地图片路径…";
+    });
     const canSend = computed(() =>
-      !state.busy &&
+      !state.busy && !currentScenario.value?.unavailable &&
       (Boolean(state.inputText.trim()) || state.pendingFiles.length > 0 || Boolean(state.pendingRegion))
     );
 
@@ -114,12 +121,15 @@ export default {
     return {
       state,
       currentSession,
+      currentScenario,
+      selectScenario,
       QUICK_PROMPTS,
       scrollBox,
       fileInput,
       textareaEl,
       isEmpty,
       canSend,
+      placeholder,
       imageUrl,
       autoResize,
       triggerUpload,
@@ -139,7 +149,7 @@ export default {
         <div v-if="isEmpty" class="hero">
           <img class="hero-emblem" src="/static/img/logo.png" alt="IQAgent">
           <h1>想看看哪张图的画质？</h1>
-          <p class="hero-sub">支持单图评估、框选局部评估、上传两张图自动对比，以及批量目录评估</p>
+          <p class="hero-sub">{{ currentScenario?.id === 'competitive' ? '同场景分组 · 分项评分 · 局部对照与重排' : currentScenario?.id === 'screening' ? '逐张检查技术缺陷 · 三档复核 · 保留原图' : currentScenario?.label || '支持单图评估、框选局部评估、上传两张图自动对比，以及批量目录评估' }}</p>
         </div>
 
         <template v-else-if="currentSession">
@@ -156,7 +166,11 @@ export default {
 
       <div class="composer-wrap">
         <div class="composer">
-          <div v-if="state.pendingFiles.length || state.pendingRegion" class="attachments-row">
+          <div v-if="currentScenario || state.pendingFiles.length || state.pendingRegion" class="attachments-row">
+            <div v-if="currentScenario" class="pending-region-chip">
+              <span>{{ currentScenario.label }}</span>
+              <button title="取消评测场景" aria-label="取消评测场景" @click="selectScenario(null)">×</button>
+            </div>
             <div v-for="(p, idx) in state.pendingFiles" :key="p.path" class="att-card">
               <img
                 :src="imageUrl(p.path)"
@@ -174,12 +188,13 @@ export default {
             </div>
           </div>
 
+          <div v-if="currentScenario?.unavailable" role="status" class="scenario-notice">{{ currentScenario.unavailable }}</div>
           <textarea
             ref="textareaEl"
             v-model="state.inputText"
             class="composer-input"
             rows="1"
-            :placeholder="state.guest ? '上传或拖入图片，再输入评估要求…' : '拖入图片（两张可对比）、粘贴截图或直接输入本地图片路径…'"
+            :placeholder="placeholder"
             @input="autoResize"
             @keydown="onKeydown"
           ></textarea>
@@ -193,6 +208,10 @@ export default {
                 <span>图片</span>
               </button>
 
+              <template v-if="['competitive', 'screening'].includes(currentScenario?.id)">
+                <button class="tool-btn" @click="$refs.folder.click()">文件夹</button>
+                <input type="file" ref="folder" webkitdirectory multiple hidden @change="onFilePicked">
+              </template>
               <button
                 v-if="state.pendingFiles.length === 1"
                 class="tool-btn"
@@ -205,7 +224,7 @@ export default {
                 <span>框选局部</span>
               </button>
 
-              <span v-if="state.pendingFiles.length === 2" class="pair-hint">已附 2 张图，发送后默认进行双图对比</span>
+              <span v-if="state.pendingFiles.length === 2 && !currentScenario?.unavailable" class="pair-hint">{{ currentScenario?.id === 'screening' ? '已附 2 张图，默认逐张筛查' : '已附 2 张图，发送后默认进行双图对比' }}</span>
               <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="onFilePicked" />
             </div>
 
@@ -217,7 +236,7 @@ export default {
           </div>
         </div>
 
-        <div v-if="isEmpty" class="quick-prompts">
+        <div v-if="isEmpty && !currentScenario?.unavailable" class="quick-prompts">
           <button
             v-for="(q, idx) in QUICK_PROMPTS"
             :key="idx"

@@ -422,3 +422,32 @@
   width: 17px; height: 17px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
 }
+
+.scenario-review {
+  margin: 12px 0; padding: 16px; font-size: 13px; line-height: 1.65;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+  max-width: 100%; min-width: 0; overflow-wrap: anywhere;
+}
+.scenario-review strong { font-size: 15px; }
+.scenario-review p { color: var(--text-secondary); margin: 8px 0; }
+.review-demo { display: inline-block; font-size: 12px; margin-left: 8px; color: var(--mid); }
+.scenario-review summary { cursor: pointer; margin: 8px 0; }
+.scenario-review button { padding: 0; background: none; border: 0; color: var(--accent); }
+.scenario-review select,.review-fields input {
+  background: var(--surface-subtle); color: var(--text); min-width: 0;
+  border: 1px solid var(--border); padding: 5px; border-radius: 7px; font-size: 12px;
+}
+.screen-list { max-height: 380px; overflow: auto; }
+.screen-row,.review-fields { display:grid; gap:8px; align-items:center; margin: 8px 0; }
+.screen-row { grid-template-columns: 64px minmax(0,1fr) auto; border-top: 1px solid var(--border); padding-top: 8px; }
+.screen-row img { width:64px; height:52px; object-fit:contain; }
+.review-fields { grid-template-columns: 2fr 1fr 1fr; }
+.review-group { margin-top: 14px; }
+.review-scroll,.review-tiles { overflow-x: auto; }
+.review-scroll table { border-collapse:collapse; width:100%; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.review-scroll td,.review-scroll th { border-bottom:1px solid var(--border); text-align:left; padding:6px; }
+.review-tiles { display:flex; gap:8px; }
+.review-tiles div { flex:1; min-width:135px; }
+.review-tiles button { overflow:hidden; display:block; width:100%; }
+.review-tiles img { display:block; width:100%; }
+.review-group input[type=range] { width:80px; vertical-align:middle; margin:0 8px; }

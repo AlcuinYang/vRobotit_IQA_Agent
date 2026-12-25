@@ -192,11 +192,16 @@ class Hub:
     def implementations_for(self, capability_id: str) -> List[Implementation]:
         return [impl for impl in self.implementations if impl.capability == capability_id]
 
+    @property
+    def online(self) -> bool:
+        return bool(self.settings.vlm_api_key or self.settings.llm_api_key)
+
     def _available_candidates(self, capability_id: str) -> List[Implementation]:
         candidates = self.implementations_for(capability_id)
-        if not (self.settings.vlm_api_key or self.settings.llm_api_key):
-            candidates = [impl for impl in candidates if impl.kind != "api_skill"]
-        return candidates
+        if self.online:
+            # Filter before applying saved priorities, including legacy forced mounts.
+            return [impl for impl in candidates if not impl.mock]
+        return [impl for impl in candidates if impl.kind != "api_skill"]
 
     def overview(self) -> Dict[str, Any]:
         """目前能评什么。给大脑用来判断能不能做、追问时给什么选项（F3、F24）。"""
@@ -238,13 +243,12 @@ class Hub:
         cards = []
         for impl in self.implementations:
             cap = self.catalog.get(impl.capability)
-            if not impl.is_card or not impl.enabled or cap is None:
+            if not impl.is_card or not impl.enabled or cap is None or (self.online and impl.mock):
                 continue
             chosen = self.choose(cap.id)
             is_active = chosen is not None and chosen.id == impl.id
             overridden_by = None
             if impl.id not in unmounted and not is_active and chosen is not None:
-                # 例如在线模式下 mock: true 的示例卡片默认让位于真实多模态底座
                 overridden_by = chosen.name
             cards.append({
                 "id": impl.id,
@@ -303,6 +307,9 @@ class Hub:
         impl = next((i for i in self.implementations if i.id == implementation_id), None)
         if impl is None or not impl.is_card:
             raise KeyError(f"没有名为 {implementation_id} 的实验室模型")
+
+        if mounted and self.online and impl.mock:
+            raise ValueError("在线模式禁止启用演示模型，请使用离线演示模式。")
 
         state = self._read_mount_state()
         unmounted = [i for i in state["unmounted"] if i != implementation_id]
