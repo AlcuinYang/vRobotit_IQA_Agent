@@ -1,14 +1,14 @@
 # 能力接入指南
 
-本文写给要把自己的模型接入 IQAgent 的同学。你**不需要**了解 agent 怎么对话、报告怎么写、前端怎么做，只需要告诉框架两件事：**你的模型评的是哪一项能力**，以及**怎么调用它、输出怎么读**。
+模型作者先填写 [模型交接表](MODEL-HANDOFF.yaml)，按 [接收与融合试点](MODEL-FUSION.md) 交付可复现的推理环境。已有 HTTP 接口可先联调，只有脚本也可直接交给集成组。平台维护者负责合并兼容环境和统一压测。
 
-> **想用 AI 助手快速完成接入？** 直接打开 [AI-INTEGRATION-PROMPT.md](AI-INTEGRATION-PROMPT.md)，把里面的 Prompt 复制给 Claude Code / Cursor / Codex / Antigravity，按提示提供你的模型信息即可自动完成建分支、写配置、自查和生成 PR 说明。
+> **想用 AI 助手快速完成接入？** 直接打开 [AI-INTEGRATION-PROMPT.md](AI-INTEGRATION-PROMPT.md)，在自己的模型工程中让 Codex、Claude Code 或 Cursor 读取并执行整份文件。无需预填，助手会检查环境、生成适配器、实测并输出交接回执。按文件开头的说明授权后，助手会从 origin/dev 建立任务分支，推送通过验收的适配代码并向 dev 提交 PR。
 
 ---
 
-## 一、推荐接入路径（远程服务器 HTTP API，三步完成）
+## 一、已有 HTTP 服务的联调步骤
 
-**强烈推荐将 PyTorch / 深度学习模型部署在实验室 GPU 服务器上，以 HTTP 接口方式接入 IQAgent。** 这样可以彻底避免不同论文模型之间的 Python / CUDA 依赖冲突与单卡 GPU 显存争抢，接入者甚至不需要在 IQAgent 仓库里写任何 Python 推理代码。
+HTTP 可以把依赖留在服务端。同一张 GPU 上的多个服务仍需统一管理并发和显存。
 
 ```bash
 # 1. 从模板新建一个实现，指明它对应哪项能力
@@ -21,7 +21,7 @@
 .venv/bin/iqagent check zhang-exposure
 ```
 
-自查通过后，你的模型就已经接入。如果 `kind` 是 `lab_model`（实验室模型），网页“特色模型”页会自动出现你的模型卡片并默认优先于基础实现。
+自查通过表示接口联调通过，独立部署和资源验收另行记录。如果 `kind` 是 `lab_model`（实验室模型），网页“特色模型”页会自动出现你的模型卡片并默认优先于基础实现。
 
 ---
 
@@ -48,10 +48,11 @@
 | `contrast.single` | 对比度 | 分数 | — |
 | `white_balance.single` | 白平衡 | 分数、偏向 | `warm` 偏暖 / `neutral` 无明显偏色 / `cool` 偏冷 |
 | `color.single` | 色彩 | 分数 | — |
+| `clarity.single` | 清晰度（需点名） | 分数 | — |
 
 ---
 
-## 三、接入文件 `manifest.yaml`（推荐 HTTP 配置）
+## 三、接入文件 `manifest.yaml`（HTTP 配置示例）
 
 ```yaml
 id: zhang-exposure              # 实现的唯一名字（小写字母、数字、-）
@@ -90,8 +91,8 @@ applicability:
 
 ## 四、调用方式说明
 
-### 方式一：HTTP 远程服务（推荐首选）
-- 参考 [examples/http_model_server_example.py](file:///Volumes/ResearchData/vRobotit_IQA_Agent/IQAgent/examples/http_model_server_example.py) 在 GPU 服务器上启动你的模型服务。
+### 方式一：HTTP 远程服务
+- 参考 [examples/http_model_server_example.py](../examples/http_model_server_example.py) 在 GPU 服务器上启动你的模型服务。
 - 框架以 `multipart/form-data` POST 上传原图文件（绝不做缩放或二次压缩），期望接口返回 JSON。
 - `url` 与 `headers` 均支持 `${ENV_VAR}` 或 `${ENV_VAR:-default}` 语法读取环境变量，安全共享 `manifest.yaml`。
 

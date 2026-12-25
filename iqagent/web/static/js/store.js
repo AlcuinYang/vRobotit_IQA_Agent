@@ -1,3 +1,4 @@
+import { prepareReview, rerank } from "./review.js";
 // Reactive Vue 3 Store for IQAgent Web App
 import { reactive, computed } from "vue";
 import {
@@ -23,7 +24,10 @@ function loadStoredSessions() {
     for (const s of list) {
       s.items = (s.items || [])
         .filter((i) => i.role !== "thinking")
-        .map((i) => ({ ...i, streaming: false }));
+        .map((i) => {
+          if (i.review?.kind === "screening") prepareReview(i.review);
+          return { ...i, streaming: false };
+        });
     }
     return list;
   } catch {
@@ -93,6 +97,27 @@ export const currentSession = computed(() => {
   return state.sessions.find((s) => s.id === state.currentSessionId) || state.sessions[0] || null;
 });
 
+export const currentScenario = computed(() =>
+  state.info.scenarios?.find((s) => s.id === currentSession.value?.scenarioId)
+);
+
+export function saveSessions() {
+  saveStoredSessions(state.sessions);
+}
+
+export function selectScenario(id) {
+  const session = currentSession.value;
+  if (!session) return;
+  // A different preset starts a separate conversation. Cancellation stays in place.
+  if (id && id !== session.scenarioId && session.items.length) {
+    startConversation(id);
+    return;
+  }
+  session.scenarioId = id;
+  state.activeView = "chat";
+  saveStoredSessions(state.sessions);
+}
+
 export const mountedModelCount = computed(() => {
   return (state.capData.cards || []).filter((c) => c.mounted).length;
 });
@@ -142,19 +167,24 @@ export function initSessionIfNeeded() {
   }
 }
 
+function startConversation(scenarioId) {
+  const session = { id: makeUuid(), title: "新会话", items: [], scenarioId };
+  state.sessions.unshift(session);
+  state.currentSessionId = session.id;
+  saveStoredSessions(state.sessions);
+  state.activeView = "chat";
+}
+
 export function createNewSession() {
   const cur = currentSession.value;
-  if (cur && cur.items.length === 0) {
+  if (cur && !cur.items.length) {
     state.activeView = "chat";
     return;
   }
-  const session = { id: makeUuid(), title: "新会话", items: [] };
-  state.sessions.unshift(session);
-  state.currentSessionId = session.id;
+  startConversation(cur?.scenarioId ?? null);
+  state.inputText = "";
   state.pendingFiles = [];
   state.pendingRegion = null;
-  saveStoredSessions(state.sessions);
-  state.activeView = "chat";
 }
 
 export function selectSession(id) {
@@ -315,6 +345,8 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
   const session = currentSession.value;
   if (!session) return;
 
+  const scenario = currentScenario.value;
+  if (scenario?.unavailable) return showToast(scenario.unavailable);
   const rawInput = overrideText !== null ? String(overrideText).trim() : state.inputText.trim();
 
 
@@ -323,7 +355,9 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
   if (!rawInput && !uploadedPaths.length && !regionSpec) return;
 
   let defaultPrompt = "评估这张图的画质";
-  if (uploadedPaths.length === 2) defaultPrompt = "对比这两张图的画质表现";
+  if (scenario?.id === "screening" && !regionSpec) defaultPrompt = "逐张筛查技术质量缺陷";
+  else if (scenario?.id === "competitive" && uploadedPaths.length > 2) defaultPrompt = "核对同场景样张，按机型或版本比较画质";
+  else if (uploadedPaths.length === 2) defaultPrompt = "对比这两张图的画质表现";
   else if (regionSpec) defaultPrompt = "评估选中局部区域的画质";
 
   const displayText = rawInput || defaultPrompt;
@@ -351,6 +385,8 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
     session.title = (rawInput || fallbackName).slice(0, 22);
   }
 
+  const previousReview = scenario?.id === "competitive" && !images.length && !regionSpec &&
+    session.items.slice().reverse().find(item => item.review?.kind === "competitive")?.review;
   // Reactive assistant message item updated live during SSE stream
   const assistantItem = reactive({
     role: "assistant",
@@ -372,6 +408,13 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
   if (onScrollBottom) onScrollBottom();
 
   try {
+    if (previousReview) {
+      const answer = rerank(previousReview, displayText);
+      if (answer) {
+        assistantItem.text = answer;
+        return;
+      }
+    }
     await streamChat(session.id, wireMessage, {
       onToolCall(ev) {
         assistantItem.tools.push({
@@ -415,6 +458,7 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
         if (onScrollBottom) onScrollBottom();
       },
       onDone(payload) {
+        if (payload.review) assistantItem.review = prepareReview(payload.review);
         if (payload.reply && !assistantItem.text) {
           assistantItem.text = payload.reply;
         }
@@ -425,7 +469,7 @@ export async function sendMessage(overrideText = null, onScrollBottom = null, or
           ? `${assistantItem.text}\n\n请求中断：${err.message}`
           : `请求出错：${err.message}`;
       },
-    }, Boolean(original));
+    }, Boolean(original), scenario?.id);
   } catch (err) {
     assistantItem.text = `请求出错：${err.message || err}`;
   } finally {

@@ -6,7 +6,7 @@ import { capGlyphSvg } from "../icons.js";
 export default {
   name: "ModelsView",
   setup() {
-    const cards = computed(() => state.capData.cards || []);
+    const cards = computed(() => (state.capData.cards || []).filter(c => !c.mock || state.info.mode === "offline"));
     const capabilities = computed(() => state.capData.capabilities || []);
 
     function cleanEngineName(ev) {

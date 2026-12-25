@@ -46,6 +46,7 @@ from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 from .guests import GuestWorkspaces, validate_upload
 from ..agent import Agent
+from ..scenarios import SCENARIOS, scenario_error, scenario_rows
 from ..brains import make_brain
 from ..config import RESOURCE_ROOT, config_file, save_config
 from ..hub import IMAGE_EXTENSIONS, Hub
@@ -241,8 +242,8 @@ class WebApp:
 
     # ---------- 对话（同步 & SSE 流式） ----------
 
-    def chat(self, session_id: str, message: str) -> Dict[str, Any]:
-        return self.chat_stream(session_id, message, on_sse=None, stream_tokens=False)
+    def chat(self, session_id: str, message: str, *, scenario_id: Optional[str] = None) -> Dict[str, Any]:
+        return self.chat_stream(session_id, message, on_sse=None, stream_tokens=False, scenario_id=scenario_id)
 
     def chat_stream(
         self,
@@ -251,6 +252,7 @@ class WebApp:
         on_sse: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         *,
         stream_tokens: bool = True,
+        scenario_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         agent, lock = self._get_session(session_id)
         events: List[Dict[str, Any]] = []
@@ -267,14 +269,21 @@ class WebApp:
         with lock:
             agent.on_event = handle_event
             try:
-                reply = agent.ask_stream(message, stream_tokens=stream_tokens)
+                reply = agent.ask_stream(message, stream_tokens=stream_tokens, scenario_id=scenario_id)
                 self._persist_session(session_id, agent)
             finally:
                 agent.on_event = lambda k, d: None
 
-            suggestions = self._build_suggestions(agent, message, reply, events)
+            suggestions = [] if scenario_error(scenario_id) else self._build_suggestions(agent, message, reply, events)
 
         final_payload = {"reply": reply, "events": events, "suggestions": suggestions}
+        if scenario_id in ("competitive", "screening"):
+            rows = scenario_rows(agent.hub, events)
+            if rows:
+                paired = any(ev.get("name") == "compare_images" for ev in events)
+                kind = "competitive" if paired else scenario_id
+                if kind == "screening" or len(rows) > 1:
+                    final_payload["review"] = {"kind": kind, "rows": rows}
         if on_sse is not None:
             on_sse("done", {"kind": "done", **final_payload})
         return final_payload
@@ -561,6 +570,7 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None, guests=None):
                         "desktop": self.app.desktop,
                         "workspace": str(settings.workspace),
                         **self.app.hub.overview(),
+                        "scenarios": SCENARIOS,
                     })
                 elif url.path == "/api/capabilities":
                     self._send_json(self.app.hub.capability_page())
@@ -630,18 +640,21 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None, guests=None):
                 body = self.rfile.read(length)
                 if url.path == "/api/chat":
                     data = json.loads(body or b"{}")
-                    result = self.app.chat(data.get("session_id") or "default", data.get("message", ""))
+                    result = self.app.chat(data.get("session_id") or "default", data.get("message", ""), scenario_id=data.get("scenario_id"))
                     self._send_json(result)
                 elif url.path == "/api/chat/stream":
                     data = json.loads(body or b"{}")
-                    self._handle_chat_sse(data.get("session_id") or "default", data.get("message", ""), data.get("regenerate") is True)
+                    self._handle_chat_sse(data.get("session_id") or "default", data.get("message", ""), data.get("regenerate") is True, scenario_id=data.get("scenario_id"))
                 elif url.path == "/api/session/delete":
                     data = json.loads(body or b"{}")
                     self.app.delete_session(data.get("session_id") or "")
                     self._send_json({"ok": True})
                 elif url.path == "/api/mount":
                     data = json.loads(body or b"{}")
-                    self.app.hub.set_mounted(data["id"], bool(data.get("mounted")))
+                    try:
+                        self.app.hub.set_mounted(data["id"], bool(data.get("mounted")))
+                    except ValueError as error:
+                        return self._send_json({"error": str(error)}, 400)
                     self._send_json(self.app.hub.capability_page())
                 elif url.path == "/api/batch":
                     data = json.loads(body or b"{}")
@@ -688,7 +701,7 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None, guests=None):
 
         # ---------- SSE 流式响应 ----------
 
-        def _handle_chat_sse(self, session_id: str, message: str, regenerate: bool = False) -> None:
+        def _handle_chat_sse(self, session_id: str, message: str, regenerate: bool = False, *, scenario_id: Optional[str] = None) -> None:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
@@ -713,7 +726,7 @@ def make_handler(app: WebApp, allowed_hosts: Optional[set] = None, guests=None):
             if regenerate:
                 message += "\n[重新执行本次请求；涉及评估时请重新调用评估工具，优先使用本条消息中的图片与区域。]"
             try:
-                self.app.chat_stream(session_id, message, on_sse=emit, stream_tokens=True)
+                self.app.chat_stream(session_id, message, on_sse=emit, stream_tokens=True, scenario_id=scenario_id)
             except Exception as error:
                 emit("error", {"kind": "error", "error": f"{type(error).__name__}: {error}"})
             finally:

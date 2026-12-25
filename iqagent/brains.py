@@ -56,7 +56,10 @@ class LLMBrain(Brain):
         self.model_name = model
 
     def complete(self, messages, tools):
-        response = self.client.chat.completions.create(model=self.model, messages=messages, tools=tools)
+        kwargs: Dict[str, Any] = {"model": self.model, "messages": messages}
+        if tools:
+            kwargs["tools"] = tools
+        response = self.client.chat.completions.create(**kwargs)
         message = response.choices[0].message
         reply: Dict[str, Any] = {"role": "assistant", "content": message.content or ""}
         if message.tool_calls:
@@ -69,12 +72,10 @@ class LLMBrain(Brain):
 
     def complete_stream(self, messages, tools, on_text_delta=None):
         try:
-            stream = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                tools=tools,
-                stream=True,
-            )
+            kwargs: Dict[str, Any] = {"model": self.model, "messages": messages, "stream": True}
+            if tools:
+                kwargs["tools"] = tools
+            stream = self.client.chat.completions.create(**kwargs)
         except Exception:
             # 个别兼容网关或伪测试端点若未实现 SSE 流，平滑回退同步调用
             return super().complete_stream(messages, tools, on_text_delta=on_text_delta)
@@ -157,7 +158,8 @@ def _level(score: int) -> str:
 class OfflineBrain(Brain):
     model_name = "offline-demo"
 
-    def __init__(self, catalog: Catalog):
+    def __init__(self, catalog: Catalog, *, scenario_id: Optional[str] = None):
+        self.scenario_id = scenario_id
         self.catalog = catalog
 
     def complete(self, messages, tools):
@@ -183,6 +185,16 @@ class OfflineBrain(Brain):
         region = self._find_region(text)
         last_id = self._last_assessment_id(messages)
 
+        if self.scenario_id == "screening" and any(
+            word in text for word in ("值得保留", "该删", "帮我删", "哪张好看", "哪张更好看", "审美打分", "能否修复", "能救", "能不能救")
+        ):
+            return _text("批量画质质检仅检查技术风险。整图分数无法判断照片的保留价值或修复潜力。可以逐张检查曝光和清晰度。")
+
+        if self.scenario_id == "screening" and "人脸" in text and any(
+            word in text for word in ("模糊", "失焦", "虚化", "清晰")
+        ):
+            return _text("离线质检未接入人脸清晰度检测，不能用整图分数排除背景虚化。请先逐张放大核对人脸。")
+
         fmt = _find_format(text)
         asked_format = "哪种格式" in self._last_assistant_text(messages)
         if last_id and ("导出" in text or (asked_format and fmt)):
@@ -197,7 +209,16 @@ class OfflineBrain(Brain):
         evaluated_ids = {r.get("capability") for r in (last_data or {}).get("results", [])}
         wants_full = ("全面" in text or "全部" in text) and len(evaluated_ids) < len(self.catalog.general_set())
 
-        if not paths and not region and last_id and not unsupported and not wants_full:
+        # A new batch confirmation must not reopen an older assessment.
+        pending_batch = self._last_assistant_text(messages).endswith("回复“确认”开始。")
+        confirmed = "确认" in text if not self.scenario_id else (
+            pending_batch and not paths and re.fullmatch(r"确认(?:开始)?[。！! ]*", text.strip()) is not None
+        )
+        if self.scenario_id and confirmed:
+            previous = next((m["content"] for m in reversed(messages[:-1]) if m["role"] == "user"), "")
+            capabilities = self._find_capabilities(previous)
+            text = previous
+        elif not paths and not region and last_id and not unsupported and not wants_full:
             is_followup = any(w in text for w in FOLLOWUP_WORDS)
             if not capabilities or (is_followup and set(capabilities).issubset(evaluated_ids)):
                 return _call("get_assessment", {"assessment_id": last_id})
@@ -212,13 +233,33 @@ class OfflineBrain(Brain):
         if not paths:
             return _text("好的，请上传要评估的图片，或者直接给出图片路径。")
 
+        query = UPLOADED_TAG_PATTERN.sub("", text)
+        if self.scenario_id and len(paths) > 1:
+            selected = re.search(r"只(?:看|评估|评|查|分析)第([一二三四五六七八九])张", query)
+            if selected:
+                index = "一二三四五六七八九".index(selected[1])
+                if index >= len(paths):
+                    return _text("没有对应的图片，请确认要评估第几张。")
+                paths = [paths[index]]
+        screening = self.scenario_id == "screening" and not any(
+            word in query for word in ("比较", "对比", "哪张更", "哪个好", "差异", "差别")
+        )
+        if (self.scenario_id == "competitive" and len(paths) >= 2 and not capabilities
+                and not any(w in query for w in ("全面", "全部", "全项"))):
+            capabilities = ["exposure.single", "clarity.single", "color.single", "contrast.single"]
+        if screening and not region and not capabilities and not any(
+            word in query for word in [*REGION_ANALYZE_WORDS, "全面", "全部", "全项"]
+        ):
+            capabilities = ["exposure.single", "clarity.single"]
+
         # 恰有两张图片文件且非文件夹：默认按双图对比处理（除非用户明确说“批量”）
         if (
-            len(paths) == 2
+            not screening
+            and len(paths) == 2
             and not Path(paths[0]).expanduser().is_dir()
             and not Path(paths[1]).expanduser().is_dir()
             and "批量" not in text
-            and "确认" not in text
+            and not confirmed
         ):
             if any(w in text for w in COMPARE_WORDS) or "分别" not in text:
                 return _call("compare_images", {
@@ -228,9 +269,12 @@ class OfflineBrain(Brain):
                 })
 
         if len(paths) > 1 or Path(paths[0]).expanduser().is_dir():
-            if "确认" in text:
+            if confirmed:
                 return _call("assess_batch", {"paths": paths, "capabilities": capabilities or None})
-            return _text(f"这次要评估 {len(paths)} 个路径下的图片，耗时可能较长。"
+            note = ""
+            if self.scenario_id == "competitive":
+                note = "多图将逐张评分。请在结果卡核对场景和机型后查看排名。"
+            return _text(note + f"这次要评估 {len(paths)} 个路径下的图片，耗时可能较长。"
                          f"评估范围：{'、'.join(paths)}；评估项目：{'、'.join(capabilities) or '全部默认项'}。"
                          f"回复“确认”开始。")
 
